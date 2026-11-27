@@ -229,6 +229,113 @@
   .chart i { flex:1; background:var(--btn); border-radius:3px 3px 0 0; min-height:2px; }
   .schedrow { display:grid; grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) auto; gap:6px; align-items:center; }
   .schedrow input[type=time] { padding:6px 4px; font-size:14px; min-width:0; }
+
+  /* ===== Реворк: цвета, эффекты, уровни, колесо ===== */
+  html:not([data-theme="dark"]) body { background:transparent; }
+  html:not([data-theme="dark"]) body::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none; animation:drift 16s ease-in-out infinite alternate;
+    background:radial-gradient(45% 30% at 0% 0%, rgba(255,77,157,.18), transparent 70%), radial-gradient(45% 35% at 100% 40%, rgba(24,200,240,.18), transparent 70%), radial-gradient(55% 35% at 30% 100%, rgba(255,200,61,.2), transparent 70%); }
+  :root[data-theme="dark"] body::before { animation:drift 16s ease-in-out infinite alternate; }
+  @keyframes drift { to { transform:translate3d(0,-14px,0) scale(1.05); } }
+  .hero > * { position:relative; z-index:1; }
+  .hero::before { content:""; position:absolute; inset:0; z-index:0; pointer-events:none; opacity:.5; animation:twinkle 3s ease-in-out infinite alternate;
+    background-image:radial-gradient(circle, rgba(255,255,255,.95) 0 1.4px, transparent 2px), radial-gradient(circle, rgba(255,255,255,.7) 0 1px, transparent 1.6px);
+    background-size:58px 58px, 91px 91px; background-position:0 0, 29px 41px; }
+  .hero::after { content:""; position:absolute; inset:0; z-index:0; pointer-events:none; transform:translateX(-130%); animation:sheen 6s ease-in-out infinite;
+    background:linear-gradient(110deg, transparent 32%, rgba(255,255,255,.24) 50%, transparent 68%); }
+  @keyframes twinkle { to { opacity:.12; } }
+  @keyframes sheen { 55%, 100% { transform:translateX(130%); } }
+
+  /* цветные вкладки и категории */
+  .tab[data-view="catalog"] { --t1:#8a5cff; --t2:#5b3df5; }
+  .tab[data-view="promos"] { --t1:#ff7a3d; --t2:#ff3d6e; }
+  .tab[data-view="wheel"] { --t1:#ff4da6; --t2:#8a5cff; }
+  .tab[data-view="cart"] { --t1:#2fd47a; --t2:#18c8f0; }
+  .tab[data-view="favs"] { --t1:#ff4d79; --t2:#ff9a3d; }
+  .tab[data-view="reviews"] { --t1:#ffc83d; --t2:#ff9a3d; }
+  .tab[data-view="profile"] { --t1:#18c8f0; --t2:#5b3df5; }
+  :root .tab.on[data-view] { background:linear-gradient(135deg,var(--t1),var(--t2)); color:#fff; border-color:rgba(255,255,255,.4); box-shadow:0 4px 14px -2px var(--t1); }
+  :root .tab.on[data-view="reviews"] { color:#3b2300; }
+  :root .chip[data-cat="Все"].on { background:linear-gradient(135deg,#8a5cff,#ff4da6); border-color:transparent; }
+  :root .chip[data-cat="Жидкость"].on { background:linear-gradient(135deg,#18c8f0,#8a5cff); border-color:transparent; }
+  :root .chip[data-cat="Расходники"].on { background:linear-gradient(135deg,#ff9a3d,#ff3d6e); border-color:transparent; }
+  .card[data-c="Жидкость"] { border-top:3px solid #8a5cff; }
+  .card[data-c="Расходники"] { border-top:3px solid #ff8a3d; }
+
+  /* блики на главных кнопках и волна при нажатии */
+  .spinbtn, .save, .bar button, .age button { position:relative; overflow:hidden; }
+  .spinbtn::after, .save::after, .bar button::after, .age button::after { content:""; position:absolute; inset:0; pointer-events:none; transform:translateX(-130%); animation:sheen 4.5s ease-in-out infinite;
+    background:linear-gradient(110deg, transparent 35%, rgba(255,255,255,.38) 50%, transparent 65%); }
+  .add, .chip, .gift { position:relative; overflow:hidden; }
+  .rip { position:absolute; border-radius:50%; background:rgba(255,255,255,.5); transform:scale(0); animation:ripple .55s ease-out forwards; pointer-events:none; }
+  @keyframes ripple { to { transform:scale(1); opacity:0; } }
+
+  /* плавное появление экранов */
+  body.vin :is(#promosView,#wheelView,#profileView,#reviewsView,#cartView,#adminView) > * { animation:rise .5s cubic-bezier(.2,.8,.2,1) both; }
+  body.vin :is(#promosView,#wheelView,#profileView,#reviewsView,#cartView,#adminView) > :nth-child(2) { animation-delay:.06s; }
+  body.vin :is(#promosView,#wheelView,#profileView,#reviewsView,#cartView,#adminView) > :nth-child(3) { animation-delay:.12s; }
+  body.vin :is(#promosView,#wheelView,#profileView,#reviewsView,#cartView,#adminView) > :nth-child(4) { animation-delay:.18s; }
+  body.vin :is(#promosView,#wheelView,#profileView,#reviewsView,#cartView,#adminView) > :nth-child(5) { animation-delay:.24s; }
+  body.vin :is(#promosView,#wheelView,#profileView,#reviewsView,#cartView,#adminView) > :nth-child(n+6) { animation-delay:.3s; }
+
+  /* уровни лояльности */
+  .lvlpill { margin:5px 0 0; display:inline-flex; align-items:center; gap:6px; padding:3px 10px 3px 6px; border-radius:999px; font-size:11.5px; font-weight:900; color:#fff; background:rgba(255,255,255,.22); border:1px solid rgba(255,255,255,.45); box-shadow:0 0 12px rgba(255,255,255,.25); }
+  .lvlcard { position:relative; overflow:hidden; color:#fff; border:0; margin-bottom:12px; background:linear-gradient(135deg,var(--l1,#8a5cff),var(--l2,#5b3df5)); box-shadow:0 10px 28px -6px var(--l1); }
+  .lvlcard::after { content:""; position:absolute; inset:0; pointer-events:none; transform:translateX(-130%); animation:sheen 5.5s ease-in-out infinite; background:linear-gradient(110deg, transparent 32%, rgba(255,255,255,.3) 50%, transparent 68%); }
+  .lvlcard[data-lv="3"] { color:#3b2300; }
+  .lvlcard .note { color:inherit; opacity:.88; }
+  .lvlcard h2 { color:inherit; }
+  .lvltop { display:flex; align-items:center; gap:12px; }
+  .lvlmedal { width:58px; height:58px; flex:none; border-radius:50%; display:grid; place-items:center; font-size:30px; background:rgba(255,255,255,.22); box-shadow:0 0 0 3px rgba(255,255,255,.4), 0 0 22px var(--l1); animation:medal 3s ease-in-out infinite; }
+  @keyframes medal { 50% { transform:translateY(-3px) rotate(-5deg); } }
+  .lvlbar { height:11px; border-radius:99px; background:rgba(0,0,0,.2); overflow:hidden; }
+  .lvlbar i { display:block; height:100%; border-radius:99px; background:linear-gradient(90deg,#fff6c9,#fff); box-shadow:0 0 10px #fff; transition:width .9s cubic-bezier(.2,.8,.2,1); }
+  .ladder { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+  .rung { text-align:center; font-size:11px; font-weight:800; line-height:1.25; padding:8px 2px; border-radius:12px; background:rgba(255,255,255,.16); border:1.5px solid rgba(255,255,255,.28); opacity:.8; }
+  .rung.on { opacity:1; background:rgba(255,255,255,.34); border-color:#fff; box-shadow:0 0 14px rgba(255,255,255,.5); }
+  .rung .ri { font-size:21px; display:block; }
+
+  /* акции с таймером */
+  .promocard { position:relative; padding:2px; border-radius:24px; background:linear-gradient(120deg,#ff8a3d,#ff2bd6,#8a5cff,#29e5ff,#ff8a3d); background-size:300% 100%; animation:flow 7s linear infinite; box-shadow:var(--soft); }
+  @keyframes flow { to { background-position:300% 0; } }
+  .promoin { background:var(--card); border-radius:22px; overflow:hidden; position:relative; }
+  .promotop { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px 12px 0; }
+  .promotag { font-size:12px; font-weight:900; padding:4px 10px; border-radius:999px; color:#fff; background:linear-gradient(135deg,#ff7a3d,#ff3d6e); box-shadow:0 0 12px rgba(255,90,70,.5); }
+  .timer { display:inline-flex; align-items:center; gap:4px; padding:4px 11px; border-radius:999px; font-size:12.5px; font-weight:900; font-variant-numeric:tabular-nums; color:#fff; background:linear-gradient(135deg,#7a5cff,#ff4da6); box-shadow:0 0 14px rgba(255,77,166,.45); }
+  .timer.hot { background:linear-gradient(135deg,#ff3d3d,#ff9a3d); animation:hot 1s ease-in-out infinite; }
+  @keyframes hot { 50% { transform:scale(1.07); box-shadow:0 0 22px rgba(255,80,60,.8); } }
+  .promoin .info { padding-top:8px; }
+  .promoimg { margin-top:10px; }
+  .durrow { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .durrow label { display:flex; flex-direction:column; gap:2px; font-size:11px; font-weight:800; min-width:0; }
+  .promostat { font-size:12px; font-weight:800; color:var(--hint); }
+
+  /* колесо удачи: призрачный неон */
+  .rule { padding:10px 12px; border-radius:14px; font-size:13px; font-weight:700; line-height:1.4; color:#fff; background:linear-gradient(135deg,rgba(255,61,110,.9),rgba(255,138,61,.9)); box-shadow:0 0 16px rgba(255,90,70,.35); }
+  .wheelbox { position:relative; width:min(330px,88vw); margin:22px auto 14px; }
+  .wheelbox::before { content:""; position:absolute; inset:-16px; border-radius:50%; z-index:0; opacity:.55; filter:blur(20px); animation:spinslow 14s linear infinite;
+    background:conic-gradient(#ff2bd6,#8a5cff,#29e5ff,#3dffa0,#ffd43b,#ff2bd6); }
+  .wheelbox.go::before { opacity:.95; animation-duration:1.8s; }
+  @keyframes spinslow { to { transform:rotate(360deg); } }
+  .wheelrot { position:relative; z-index:1; }
+  .wheelbox .pointer { position:absolute; top:-18px; left:50%; width:36px; height:46px; margin-left:-18px; border:0; z-index:3; transform-origin:50% 22%; filter:drop-shadow(0 3px 5px rgba(0,0,0,.55)); }
+  .wheelbox.go .pointer { animation:tick .16s linear infinite; }
+  @keyframes tick { 50% { transform:rotate(-14deg); } }
+  .wheelbox.win .wheelrot { animation:winpulse .8s ease 2; }
+  @keyframes winpulse { 50% { transform:scale(1.05); filter:drop-shadow(0 0 28px #ffd43b); } }
+  .bulb { animation:bulb 1.1s steps(1) infinite; filter:drop-shadow(0 0 2.5px #ffd43b); }
+  .bulb.b2 { animation-delay:.55s; }
+  @keyframes bulb { 50% { opacity:.2; } }
+  .legend .lg1 { border-color:#ff4da6; box-shadow:0 0 10px rgba(255,77,166,.35); }
+  .legend .lg2 { border-color:#ffc83d; box-shadow:0 0 10px rgba(255,200,61,.4); }
+  .coupon { background-size:200% 200%; animation:flow2 5s ease-in-out infinite; }
+  @keyframes flow2 { 50% { background-position:100% 50%; } }
+  .coupon .liqno { display:block; font-size:11px; font-weight:900; color:#a01e3a; }
+  .couponbox.nocoupon { border-color:rgba(255,61,110,.6); }
+
+  @media (prefers-reduced-motion:reduce) {
+    body::before, .hero::before, .hero::after, .promocard, .coupon, .wheelbox::before, .wheelbox .pointer, .bulb, .lvlmedal, .lvlcard::after, .timer.hot, .spinbtn::after, .save::after, .bar button::after, .age button::after, .rip { animation:none !important; }
+    body.vin :is(#promosView,#wheelView,#profileView,#reviewsView,#cartView,#adminView) > * { animation:none !important; }
+  }
 </style>
 </head>
 <body>
@@ -240,7 +347,7 @@
 </symbol></svg>
 <header class="hero">
   <button class="ghostbtn" id="ghostBtn" aria-label="Привет от призрака"></button>
-  <div><h1>Ghost Shop</h1><p id="heroSub">Жидкости и расходники</p><p class="hours" id="heroHours" hidden></p></div>
+  <div><h1>Ghost Shop</h1><p id="heroSub">Жидкости и расходники</p><p class="hours" id="heroHours" hidden></p><p class="lvlpill" id="heroLvl" hidden></p></div>
   <button class="themebtn" data-theme-toggle aria-label="Сменить тему">🌙</button>
 </header>
 <div id="reviewPlate"></div>
@@ -345,7 +452,7 @@ function renderTabs() {
   const { count } = totals();
   const t = (v, icon, label, extra = "") => `<button class="tab ${view === v ? "on" : ""}" data-view="${v}"><span class="ti">${icon}</span><span>${label}</span>${extra}</button>`;
   const spinReady = inTelegram && wheelInfo && wheelLeft() <= 0;
-  $("tabs").innerHTML = t("catalog", "🧪", "Каталог") + t("promos", "🔥", "Акции") +
+  $("tabs").innerHTML = t("catalog", "🧪", "Каталог") + t("promos", "🔥", "Акции", activePromos().length ? `<span class="badge">${activePromos().length}</span>` : "") +
     t("wheel", "🎡", "Колесо", spinReady ? `<span class="badge">!</span>` : "") +
     t("cart", "🛒", "Корзина", count ? `<span class="badge">${count}</span>` : "") +
     t("favs", "♥", "Любимое") +
@@ -375,7 +482,7 @@ function qtyControls(p) {
 const HEART = '<svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
 const cardHTML = (p, i) => {
   const fav = favs.has(p.id);
-  return `<article class="card${enterNext ? " enter" : ""}" style="--i:${i}">
+  return `<article class="card${enterNext ? " enter" : ""}" data-c="${esc(p.cat || "")}" style="--i:${i}">
       <div class="pic" style="--tint:${p.tint || "#e4defa"}">${pic(p)}${lowTag(p)}
         <button class="like ${fav ? "on" : ""}" data-like="${p.id}" aria-pressed="${fav}" aria-label="В избранное">${HEART}</button></div>
       <div class="info"><div class="name">${p.name}</div><div class="desc">${p.desc}</div>${stockLabel(p)}
@@ -398,7 +505,7 @@ function renderGrid() {
 function renderProfile() {
   $("profileView").hidden = view !== "profile";
   if (view !== "profile") return;
-  $("profileView").innerHTML = `<div class="form"><h2>Мой профиль</h2>${fieldsHTML()}
+  $("profileView").innerHTML = levelCardHTML() + `<div class="form"><h2>Мой профиль</h2>${fieldsHTML()}
     <p class="note">Данные сохраняются на этом устройстве и подставляются при оформлении заказа.</p></div>` +
     scheduleCardHTML() +
     refCardHTML() +
@@ -438,10 +545,12 @@ function renderCheckout() {
   }
 }
 
-function renderAll() { renderHours(); renderTabs(); renderCats(); renderGrid(); renderPromos(); renderWheel(); renderCart(); renderReviews(); renderPlate(); renderProfile(); renderAdmin(); renderCheckout(); }
+function renderAll() { renderHours(); renderLevelPill(); renderTabs(); renderCats(); renderGrid(); renderPromos(); renderWheel(); renderCart(); renderReviews(); renderPlate(); renderProfile(); renderAdmin(); renderCheckout(); }
 function setView(v) {
-  view = v; enterNext = true; renderAll(); window.scrollTo(0, 0);
-  if (v === "admin") { loadCatalog().then(loadOrders); loadUsers(); if (adminOpen.stats) loadStats(); if (adminOpen.hook) loadHook(); }
+  view = v; enterNext = true;
+  document.body.classList.add("vin"); clearTimeout(vinT); vinT = setTimeout(() => document.body.classList.remove("vin"), 1300);
+  renderAll(); window.scrollTo(0, 0);
+  if (v === "admin") { loadCatalog().then(loadOrders); loadUsers(); loadSeg(); if (adminOpen.stats) loadStats(); if (adminOpen.hook) loadHook(); }
   if (v === "reviews") loadReviews();
   if (v === "profile" && refInfo && refInfo.available && !celebrated) { celebrated = true; confetti(); }
 }
@@ -481,6 +590,7 @@ async function sendOrder(order) {
     });
     const j = await r.json();
     if (!r.ok || !j.ok) {
+      if (j.error === "coupon_liquid") { selCoupon = null; notify("Купоны не действуют на жидкость. Уберите жидкость из корзины или оформите заказ без купона."); renderAll(); return; }
       if (j.error === "bad_coupon") { selCoupon = null; notify("Этот купон уже использован или недоступен."); loadCatalog(); return; }
       if (j.error === "out_of_stock") { notify(`«${j.name}»: осталось ${j.left} шт. Обновите корзину.`); loadCatalog(); return; }
       throw new Error(j.error || r.status);
@@ -550,6 +660,7 @@ $("ageYes").addEventListener("click", () => {
 
 // ===== Каталог и наличие с сервера, панель владельца =====
 let isAdmin = false;
+let CFG = null, LEVEL = null, promoOffset = 0, cfgDraft = null, segCounts = null, vinT = null;
 const notify = m => (tg && tg.showAlert) ? tg.showAlert(m) : alert(m);
 const draft = { name: "", desc: "", cat: "Жидкость", price: "", stock: "", img: "" };
 const post = body => fetch(ORDER_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData: inTelegram ? tg.initData : "", ...body }) }).then(r => r.json().then(j => ({ r, j })));
@@ -564,6 +675,8 @@ async function loadCatalog() {
     SCHEDULE = j.schedule || null; if (j.tz) SHOP_TZ = j.tz;
     if (j.wheel) wheelInfo = { at: Date.now() + j.wheel.msLeft, waiting: j.wheel.msLeft > 0 };
     coupons = j.coupons || coupons;
+    if (j.cfg) CFG = j.cfg;
+    LEVEL = j.level || null;
     if (j.pending) pending = j.pending;
     if (selCoupon && !coupons.some(k => k.id === selCoupon)) selCoupon = null;
     if (Array.isArray(j.products)) PRODUCTS.splice(0, PRODUCTS.length, ...j.products);
@@ -817,30 +930,64 @@ function flyToCart(r) {
 // ===== Акции =====
 let PROMOS = [];
 
+const nowS = () => Date.now() + promoOffset;
+const activePromos = () => PROMOS.filter(p => !p.endsAt || p.endsAt > nowS());
+const pad2 = n => String(n).padStart(2, "0");
+const fmtLeft = ms => { const t = Math.max(0, Math.floor(ms / 1000)), d = Math.floor(t / 86400); return (d ? d + "д " : "") + [Math.floor(t % 86400 / 3600), Math.floor(t % 3600 / 60), t % 60].map(pad2).join(":"); };
+const fmtDate = ts => new Date(ts).toLocaleString("ru-RU", { timeZone: SHOP_TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
 async function loadPromos() {
   if (!ORDER_URL) return;
-  try { const { j } = await post({ action: "promos" }); if (j.ok) { PROMOS = j.promos || []; renderAll(); } } catch (e) {}
+  try { const { j } = await post({ action: "promos" }); if (j.ok) { PROMOS = j.promos || []; if (j.now) promoOffset = j.now - Date.now(); renderAll(); } } catch (e) {}
 }
 
 function renderPromos() {
   $("promosView").hidden = view !== "promos";
   if (view !== "promos") return;
-  $("promosView").innerHTML = PROMOS.length ? PROMOS.map(p => `<article class="card">
+  const list = activePromos();
+  $("promosView").innerHTML = list.length ? list.map(p => `<article class="promocard"><div class="promoin">
+      <div class="promotop"><span class="promotag">🔥 Акция</span>${p.endsAt ? `<span class="timer ${p.endsAt - nowS() < 3600000 ? "hot" : ""}" data-ends="${p.endsAt}">⏳ ${fmtLeft(p.endsAt - nowS())}</span>` : ""}</div>
       ${p.img ? `<img class="promoimg" src="${p.img}" alt="">` : ""}
-      <div class="info">${p.title ? `<div class="name promotitle">${esc(p.title)}</div>` : ""}${p.text ? `<div class="promotext">${esc(p.text)}</div>` : ""}</div></article>`).join("")
+      <div class="info">${p.title ? `<div class="name promotitle">${esc(p.title)}</div>` : ""}${p.text ? `<div class="promotext">${esc(p.text)}</div>` : ""}</div></div></article>`).join("")
     : `<div class="empty">${ghostSVG("sleepy")}<br>Пока акций нет.<br>Загляните позже 🎈<br><button class="add" data-view="catalog" style="margin-top:14px">В каталог</button></div>`;
 }
 
+// таймеры акций тикают каждую секунду; закончившаяся акция исчезает сама
+setInterval(() => {
+  let ended = false;
+  document.querySelectorAll("[data-ends]").forEach(el => {
+    const l = +el.dataset.ends - nowS();
+    if (l <= 0) { ended = true; return; }
+    el.textContent = "⏳ " + fmtLeft(l); el.classList.toggle("hot", l < 3600000);
+  });
+  if (ended) renderAll();
+}, 1000);
+
+const durParts = h => (h && h % 24 === 0) ? [h / 24, "d"] : [h || 0, "h"];
+function promoStatus(p) {
+  if (p.restart) return "⏱ Таймер запустится после сохранения";
+  if (!p.endsAt) return "♾ Без ограничения по времени";
+  return p.endsAt > nowS() ? `🟢 Идёт до ${fmtDate(p.endsAt)} · осталось ${fmtLeft(p.endsAt - nowS())}` : "⛔ Закончилась, покупатели её не видят. Выберите срок, чтобы запустить снова";
+}
 function promosAdminHTML() {
-  const rows = PROMOS.map(p => `<div class="line adm">
+  const rows = PROMOS.map(p => {
+    const [dv, du] = p.durVal !== undefined ? [p.durVal, p.durUnit || "h"] : durParts(p.dur || 0);
+    return `<div class="line adm">
       <div class="admtop">
         <label class="thumb cam">${p.img ? `<img src="${p.img}" alt="">` : `<span class="ph">🖼️</span>`}<span class="camtag">📷</span><input type="file" accept="image/*" data-promophoto="${p.id}" hidden></label>
         <div class="lname"><input data-pr="title" data-pid="${p.id}" value="${esc(p.title)}" placeholder="Заголовок акции"></div>
         <button class="del" data-pdel="${p.id}" aria-label="Удалить">✕</button>
       </div>
-      <textarea data-pr="text" data-pid="${p.id}" rows="3" placeholder="Описание: условия, сроки, что получает покупатель">${esc(p.text)}</textarea></div>`).join("");
+      <textarea data-pr="text" data-pid="${p.id}" rows="3" placeholder="Описание: условия, что получает покупатель">${esc(p.text)}</textarea>
+      <div class="durrow">
+        <label>Длительность<input type="number" min="0" step="1" inputmode="numeric" data-pr="durVal" data-pid="${p.id}" value="${dv}"></label>
+        <label>Единица<select data-pr="durUnit" data-pid="${p.id}"><option value="h" ${du === "h" ? "selected" : ""}>часов</option><option value="d" ${du === "d" ? "selected" : ""}>дней</option></select></label>
+      </div>
+      <div class="gifts">${[["6 ч", 6], ["24 ч", 24], ["3 дня", 72], ["7 дней", 168], ["Без срока", 0]].map(([l, h]) => `<button class="chip" data-pdur="${p.id}|${h}">${l}</button>`).join("")}</div>
+      <div class="promostat">${promoStatus(p)}</div></div>`;
+  }).join("");
   return `<div class="form" style="margin-bottom:12px"><h2>Акции</h2>
-      <p class="note">Всё, что вы здесь напишете, увидят покупатели во вкладке «Акции». Фото необязательно. После правок нажмите «Сохранить акции».</p></div>
+      <p class="note">Покупатели видят акцию во вкладке «Акции» с обратным отсчётом. Когда время выйдет, акция пропадёт сама. Срок 0 = без ограничения. Если изменить срок, таймер запустится заново при сохранении. После правок нажмите «Сохранить акции».</p></div>
     ${rows}<button class="add" data-addpromo style="margin-bottom:10px">+ Добавить акцию</button>
     <button class="save" data-savepromos>Сохранить акции</button>`;
 }
@@ -849,9 +996,15 @@ async function savePromos() {
   const btn = document.querySelector("[data-savepromos]");
   if (btn) { btn.disabled = true; btn.textContent = "Сохраняю…"; }
   try {
-    const { r, j } = await post({ action: "admin_save_promos", promos: PROMOS });
+    const payload = PROMOS.map(p => {
+      const edited = p.durVal !== undefined;
+      const hrs = edited ? (parseFloat(p.durVal) || 0) * (p.durUnit === "d" ? 24 : 1) : (p.dur || 0);
+      return { id: p.id, title: p.title, text: p.text, img: p.img, dur: hrs, restart: !!p.restart };
+    });
+    const { r, j } = await post({ action: "admin_save_promos", promos: payload });
     if (!r.ok || !j.ok) throw new Error(j.error || r.status);
     PROMOS = j.promos || PROMOS;
+    if (j.now) promoOffset = j.now - Date.now();
     renderAll();
     notify("Акции сохранены ✅");
   } catch (e) {
@@ -863,7 +1016,9 @@ async function savePromos() {
 
 document.addEventListener("click", e => {
   if (e.target.closest("[data-savepromos]")) { savePromos(); return; }
-  if (e.target.closest("[data-addpromo]")) { PROMOS.push({ id: Date.now(), title: "", text: "", img: "" }); renderAdmin(); return; }
+  if (e.target.closest("[data-addpromo]")) { PROMOS.push({ id: Date.now(), title: "", text: "", img: "", durVal: 3, durUnit: "d", restart: true }); renderAdmin(); return; }
+  const pd = e.target.closest("[data-pdur]");
+  if (pd) { const [id, h] = pd.dataset.pdur.split("|"), p = PROMOS.find(x => String(x.id) === id); if (p) { const [v, u] = durParts(+h); p.durVal = v; p.durUnit = u; p.restart = true; renderAdmin(); } return; }
   const d = e.target.closest("[data-pdel]");
   if (d && confirm("Удалить эту акцию?")) { PROMOS = PROMOS.filter(p => String(p.id) !== d.dataset.pdel); renderAdmin(); }
 });
@@ -871,7 +1026,7 @@ document.addEventListener("input", e => {
   const t = e.target, f = t.dataset && t.dataset.pr;
   if (!f) return;
   const p = PROMOS.find(x => String(x.id) === t.dataset.pid);
-  if (p) p[f] = t.value;
+  if (p) { p[f] = t.value; if (f === "durVal" || f === "durUnit") p.restart = true; }
 });
 document.addEventListener("change", async e => {
   const t = e.target, f = t.files && t.files[0];
@@ -968,48 +1123,69 @@ fillGhosts();
 // ===== Колесо удачи, купоны, отзывы =====
 let wheelInfo = null, coupons = [], pending = [], selCoupon = null, reviewsData = null, spinning = false, wheelRot = 0;
 const reviewDraft = {};
-const SEG = [0, 10, 0, 0, 20, 0, 0, 10, 0, 0];   // что нарисовано на секторах; реальные шансы: 8% и 3% (указаны под колесом)
-const SEG_DEG = 360 / SEG.length;
+const SEG_N = 10, SEG_DEG = 360 / SEG_N;
+const wheelPrizes = () => (CFG && CFG.wheel) || { big: { pct: 20, chance: 3 }, small: { pct: 10, chance: 8 } };
+const segs = () => { const w = wheelPrizes(); return [0, w.small.pct, 0, 0, w.big.pct, 0, 0, w.small.pct, 0, 0]; };   // что нарисовано на секторах
 const wheelLeft = () => wheelInfo ? Math.max(0, wheelInfo.at - Date.now()) : 0;
 const hms = ms => { const t = Math.ceil(ms / 1000); return [Math.floor(t / 3600), Math.floor(t % 3600 / 60), t % 60].map(n => String(n).padStart(2, "0")).join(":"); };
 const spinLabel = (left, can) => !can ? "Откройте магазин в Telegram" : left > 0 ? `Следующая попытка через ${hms(left)}` : "Крутить колесо 🎡";
 
-const activeCoupon = () => coupons.find(k => k.id === selCoupon) || null;
+function cartHasLiquid() { return PRODUCTS.some(p => cart[p.id] && p.cat === "Жидкость"); }
+const activeCoupon = () => cartHasLiquid() ? null : (coupons.find(k => k.id === selCoupon) || null);
 const discountOf = sum => { const c = activeCoupon(); return c ? Math.round(sum * c.pct) / 100 : 0; };
 const payable = () => { const s = totals().sum; return Math.round((s - discountOf(s)) * 100) / 100; };
 
 function totalHTML() {
   const sum = totals().sum, c = activeCoupon(), d = discountOf(sum);
-  const box = coupons.length ? `<div class="form couponbox" style="margin-bottom:10px"><h2>Купон 🎟</h2><div class="gifts">
+  const box = !coupons.length ? "" : cartHasLiquid()
+    ? `<div class="form couponbox nocoupon" style="margin-bottom:10px"><h2>Купон 🎟</h2><p class="note">🚫 На жидкость купоны не действуют. Купон можно применить только к заказу из расходников: уберите жидкость из корзины, если хотите его использовать.</p></div>`
+    : `<div class="form couponbox" style="margin-bottom:10px"><h2>Купон 🎟</h2><div class="gifts">
       <button class="chip ${!c ? "on" : ""}" data-coupon="">Без купона</button>
-      ${coupons.map(k => `<button class="chip ${c && c.id === k.id ? "on" : ""}" data-coupon="${k.id}">−${k.pct}%</button>`).join("")}</div></div>` : "";
+      ${coupons.map(k => `<button class="chip ${c && c.id === k.id ? "on" : ""}" data-coupon="${k.id}">−${k.pct}%</button>`).join("")}</div></div>`;
   return box + `<div class="total"><span>Итого</span>${c ? `<span><s class="old">${fmt(sum)}</s><b>${fmt(sum - d)}</b></span>` : `<b>${fmt(sum)}</b>`}</div>` +
     (c ? `<p class="note" style="margin:-6px 6px 12px">Купон −${c.pct}%: скидка ${fmt(d)}</p>` : "");
 }
 
 function wheelSVG() {
-  const R = 96, pt = a => [(R * Math.sin(a * Math.PI / 180)).toFixed(2), (-R * Math.cos(a * Math.PI / 180)).toFixed(2)];
-  const parts = SEG.map((p, i) => {
+  const S = segs(), R = 90, pt = (a, r = R) => [(r * Math.sin(a * Math.PI / 180)).toFixed(2), (-r * Math.cos(a * Math.PI / 180)).toFixed(2)];
+  const parts = S.map((p, i) => {
     const [x0, y0] = pt(i * SEG_DEG), [x1, y1] = pt((i + 1) * SEG_DEG), mid = i * SEG_DEG + SEG_DEG / 2;
-    const fill = p === 20 ? "#ffd43b" : p === 10 ? "#ff2bd6" : (i % 2 ? "#2a1f5c" : "#1d1545");
-    return `<path d="M0 0L${x0} ${y0}A${R} ${R} 0 0 1 ${x1} ${y1}Z" fill="${fill}" stroke="#0a0818" stroke-width="1.5"/>
-      <text transform="rotate(${mid}) translate(0,-66)" text-anchor="middle" dominant-baseline="central" font-size="${p ? 15 : 17}" font-weight="900" fill="${p === 20 ? "#241b4b" : "#fff"}">${p ? "−" + p + "%" : "👻"}</text>`;
+    const big = i === 4, small = i === 1 || i === 7;
+    const fill = big ? "url(#wgGold)" : small ? "url(#wgPink)" : i % 2 ? "url(#wgD2)" : "url(#wgD1)";
+    const label = p
+      ? `<text transform="rotate(${mid}) translate(0,-60)" text-anchor="middle" dominant-baseline="central" font-size="${big ? 17 : 15}" font-weight="900" fill="${big ? "#3b2300" : "#fff"}" stroke="${big ? "none" : "rgba(0,0,0,.35)"}" stroke-width=".6">−${p}%</text>`
+      : `<g transform="rotate(${mid}) translate(0,-60)" opacity=".85"><use href="#g" x="-8" y="-9" width="16" height="18"/></g>`;
+    return `<path d="M0 0L${x0} ${y0}A${R} ${R} 0 0 1 ${x1} ${y1}Z" fill="${fill}"/><path d="M0 0L${x0} ${y0}" stroke="rgba(255,255,255,.22)" stroke-width="1"/>${label}`;
   }).join("");
-  return `<svg viewBox="-104 -104 208 208" aria-hidden="true"><circle r="102" fill="#241b4b"/><circle r="100" fill="none" stroke="#8a5cff" stroke-width="5"/>${parts}
-    <circle r="17" fill="#fff" stroke="#241b4b" stroke-width="3"/><text text-anchor="middle" dominant-baseline="central" font-size="16">👻</text></svg>`;
+  const bulbs = Array.from({ length: 20 }, (_, i) => { const [x, y] = pt(i * 18 + 9, 96.5); return `<circle class="bulb ${i % 2 ? "b2" : "b1"}" cx="${x}" cy="${y}" r="2.3" fill="${i % 2 ? "#ff7ae6" : "#ffe27a"}"/>`; }).join("");
+  return `<svg viewBox="-104 -104 208 208" aria-hidden="true"><defs>
+      <linearGradient id="wgD1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2d2166"/><stop offset="1" stop-color="#1a1244"/></linearGradient>
+      <linearGradient id="wgD2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a2a80"/><stop offset="1" stop-color="#241a58"/></linearGradient>
+      <linearGradient id="wgGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff0a3"/><stop offset="1" stop-color="#ffb703"/></linearGradient>
+      <linearGradient id="wgPink" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6fe0"/><stop offset="1" stop-color="#a21ee0"/></linearGradient>
+      <linearGradient id="wgRim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8a5cff"/><stop offset=".5" stop-color="#ff2bd6"/><stop offset="1" stop-color="#29e5ff"/></linearGradient>
+      <radialGradient id="wgHub"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#d9ccff"/></radialGradient></defs>
+    <circle r="103" fill="#120b32"/><circle r="101" fill="none" stroke="url(#wgRim)" stroke-width="5"/>
+    <circle r="91.5" fill="none" stroke="url(#wgRim)" stroke-width="2" opacity=".8"/>${parts}${bulbs}
+    <circle r="21" fill="url(#wgRim)"/><circle r="18" fill="url(#wgHub)"/><use href="#g" x="-11" y="-12.5" width="22" height="25"/></svg>`;
 }
+
+const POINTER_SVG = `<svg class="pointer" viewBox="0 0 36 46" aria-hidden="true"><defs><linearGradient id="wgPin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0a3"/><stop offset="1" stop-color="#ffb703"/></linearGradient></defs>
+  <path d="M18 45L3 18C-1 9 5 1 18 1s19 8 15 17z" fill="url(#wgPin)" stroke="#241b4b" stroke-width="2.2" stroke-linejoin="round"/><circle cx="18" cy="16" r="5" fill="#241b4b"/><circle cx="16.5" cy="14.5" r="1.6" fill="#fff"/></svg>`;
 
 function renderWheel() {
   $("wheelView").hidden = view !== "wheel";
   if (view !== "wheel" || spinning) return;
-  const left = wheelLeft();
+  const left = wheelLeft(), w = wheelPrizes(), lv = LEVEL, cd = lv ? lv.cd : 32;
   $("wheelView").innerHTML = `<div class="form" style="text-align:center"><h2>Колесо удачи 🎡</h2>
-      <p class="note">Крутите раз в 32 часа и выигрывайте купоны на скидку. Купон остаётся у вас, пока вы его не используете.</p></div>
-    <div class="wheelbox"><div class="pointer"></div><div class="wheelrot" id="wheelRot" style="transform:rotate(${wheelRot}deg)">${wheelSVG()}</div></div>
+      <p class="note">Крутите раз в ${cd} ч и выигрывайте купоны на скидку. Купон остаётся у вас, пока вы его не используете.</p>
+      <div class="rule">🚫 <b>Важно:</b> купоны не действуют на жидкость. Их можно применить только к заказу из расходников: если в корзине есть жидкость, купон не сработает.</div>
+      ${lv ? `<p class="note">${esc(lv.icon)} Ваш уровень: <b>${esc(lv.name)}</b>. Чем выше уровень, тем чаще можно крутить колесо.</p>` : ""}</div>
+    <div class="wheelbox" id="wheelBox">${POINTER_SVG}<div class="wheelrot" id="wheelRot" style="transform:rotate(${wheelRot}deg)">${wheelSVG()}</div></div>
     <button class="spinbtn" id="spinBtn" data-spin ${left > 0 || !inTelegram ? "disabled" : ""}>${spinLabel(left, inTelegram)}</button>
-    <div class="legend"><span>−10% · шанс 8%</span><span>−20% · шанс 3%</span><span>👻 · без купона</span></div>
+    <div class="legend"><span class="lg1">−${w.small.pct}% · шанс ${w.small.chance}%</span><span class="lg2">−${w.big.pct}% · шанс ${w.big.chance}%</span><span>👻 · без купона</span></div>
     <div class="form" style="margin-bottom:12px"><h2>Мои купоны 🎟</h2>${coupons.length ? "" : `<p class="note">Купонов пока нет. Покрутите колесо!</p>`}</div>
-    ${coupons.map(k => `<div class="coupon"><div><b>−${k.pct}%</b><small>на весь заказ</small></div><button class="add" data-view="cart" data-usecoupon="${k.id}">Использовать</button></div>`).join("")}`;
+    ${coupons.map(k => `<div class="coupon"><div><b>−${k.pct}%</b><small>на расходники</small><span class="liqno">не действует на жидкость</span></div><button class="add" data-view="cart" data-usecoupon="${k.id}">Использовать</button></div>`).join("")}`;
 }
 
 async function spin() {
@@ -1023,16 +1199,17 @@ async function spin() {
       else notify("Не удалось крутить колесо: " + (j.error || "ошибка"));
       spinning = false; renderAll(); return;
     }
-    const idxs = SEG.map((p, i) => p === j.pct ? i : -1).filter(i => i >= 0);
+    const idxs = segs().map((p, i) => p === j.pct ? i : -1).filter(i => i >= 0);
     const idx = idxs[(Math.random() * idxs.length) | 0];
     const c = idx * SEG_DEG + SEG_DEG / 2 + (Math.random() - .5) * (SEG_DEG - 12);
     wheelRot = Math.ceil(wheelRot / 360) * 360 + 360 * 6 + (((360 - c) % 360) + 360) % 360;
-    const el = $("wheelRot"), dur = calm() ? 1200 : 5000;
+    const el = $("wheelRot"), dur = calm() ? 1200 : 5000, wb = $("wheelBox"); if (wb) wb.classList.add("go");
     if (el) { el.style.transition = `transform ${dur}ms cubic-bezier(.12,.7,.1,1)`; el.style.transform = `rotate(${wheelRot}deg)`; }
     await new Promise(res => setTimeout(res, dur + 150));
     wheelInfo = { at: Date.now() + j.msLeft, waiting: j.msLeft > 0 };
     if (j.coupon) coupons.push(j.coupon);
     spinning = false; renderAll();
+    const wb2 = $("wheelBox"); if (wb2 && j.pct) wb2.classList.add("win");
     showWheelResult(j.pct);
   } catch (e) { spinning = false; notify("Не удалось крутить колесо: " + e.message); renderAll(); }
 }
@@ -1118,8 +1295,8 @@ function showWheelResult(pct) {
   $("wheelGhost").innerHTML = ghostSVG(pct ? "party" : "sleepy");
   $("wheelResT").textContent = pct ? `Скидка −${pct}%! 🎉` : "Призрак забрал приз 👻";
   $("wheelResP").textContent = pct
-    ? "Купон сохранён в «Мои купоны». Применить его можно в корзине, когда захотите."
-    : "В этот раз купон не выпал. Следующая попытка через 32 часа.";
+    ? "Купон сохранён в «Мои купоны». Он действует на расходники, на жидкость купоны не применяются."
+    : `В этот раз купон не выпал. Следующая попытка через ${LEVEL ? LEVEL.cd : 32} ч.`;
   $("wheelRes").hidden = false;
   if (pct) confetti();
   else if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("warning");
@@ -1239,7 +1416,7 @@ const bc = { text: "", audience: "me", img: "" };
 
 function grp(key, title, inner) { return `<details class="grp" data-g="${key}" ${adminOpen[key] ? "open" : ""}><summary>${title}</summary>${inner}</details>`; }
 function adminToolsHTML() {
-  return grp("stats", "📊 Статистика продаж", statsHTML()) + grp("bc", "📣 Рассылка", broadcastHTML()) +
+  return grp("stats", "📊 Статистика продаж", statsHTML()) + grp("cfg", "🏆 Уровни и колесо", cfgHTML()) + grp("bc", "📣 Рассылка", broadcastHTML()) +
          grp("sch", "🕒 График работы", scheduleEditHTML()) + grp("hook", "🔔 Кнопки в сообщениях Telegram", hookHTML());
 }
 
@@ -1276,11 +1453,12 @@ async function rebuildStats() {
 
 // --- рассылка ---
 function broadcastHTML() {
-  const o = (v, t) => `<option value="${v}" ${bc.audience === v ? "selected" : ""}>${t}</option>`;
-  return `<div class="admbox"><p class="note">Сообщение придёт в Telegram с кнопкой «Открыть магазин». Сначала отправьте тест себе.</p>
+  const o = (v, t, n) => `<option value="${v}" ${bc.audience === v ? "selected" : ""}>${t}${n === undefined ? "" : ` (${n})`}</option>`;
+  const sc = segCounts, lvOpts = (CFG ? CFG.levels : []).map((l, i) => o("lvl:" + i, `${l.icon} Уровень ${l.name}`, sc ? sc.levels[i] : undefined)).join("");
+  return `<div class="admbox"><p class="note">Сообщение придёт в Telegram с кнопкой «Открыть магазин». Сначала отправьте тест себе. В скобках указано, сколько человек в сегменте.</p>
     <div class="gifts"><button class="chip" data-bctpl="🔥 Акция: ">🔥 Акция</button><button class="chip" data-bctpl="📦 Поступление: ">📦 Поступление</button></div>
     <label>Текст<textarea rows="5" data-bctext placeholder="Например: 📦 Поступление! Вернулись «Малина и вишня» и «Банан, клубника, лёд»">${esc(bc.text)}</textarea></label>
-    <label>Кому<select data-bcaud>${o("me", "Только мне (тест)")}${o("all", "Всем, кто заходил в магазин")}${o("buyers", "Покупателям (с подтверждённым заказом)")}</select></label>
+    <label>Кому<select data-bcaud>${o("me", "Только мне (тест)")}${o("all", "Всем, кто заходил в магазин", sc && sc.all)}${o("buyers", "Покупателям (с подтверждённым заказом)", sc && sc.buyers)}${o("never", "Заходили, но ещё ничего не купили", sc && sc.never)}${o("lapsed", `Давно не заказывали (${sc ? sc.lapsedDays : 30}+ дней)`, sc && sc.lapsed)}${lvOpts}</select></label>
     <label>Фото (по желанию)<input type="file" accept="image/*" data-bcphoto></label>
     ${bc.img ? `<div class="thumb"><img src="${bc.img}" alt=""></div><button class="chip" data-bcnophoto>Убрать фото</button>` : ""}
     <button class="add" data-bcsend>Отправить</button><span class="note" id="bcStatus"></span></div>`;
@@ -1289,7 +1467,8 @@ async function sendBroadcast() {
   const text = bc.text.trim();
   if (!text && !bc.img) { notify("Напишите текст или добавьте фото."); return; }
   if (bc.img && text.length > 1000) { notify("С фото текст не должен быть длиннее 1000 символов."); return; }
-  if (bc.audience !== "me" && !confirm(`Отправить рассылку: ${bc.audience === "all" ? "всем, кто заходил в магазин" : "покупателям"}?`)) return;
+  const sel = document.querySelector("[data-bcaud]"), audName = sel ? sel.options[sel.selectedIndex].text : bc.audience;
+  if (bc.audience !== "me" && !confirm(`Отправить рассылку: ${audName}?`)) return;
   const btn = document.querySelector("[data-bcsend]"); if (btn) btn.disabled = true;
   let offset = 0, fileId = null, sent = 0, failed = 0, total = 0;
   try {
@@ -1347,6 +1526,7 @@ document.addEventListener("toggle", e => {
   adminOpen[d.dataset.g] = d.open;
   if (d.open && d.dataset.g === "stats" && !statsData) loadStats();
   if (d.open && d.dataset.g === "hook" && !hookInfo) loadHook();
+  if (d.open && d.dataset.g === "bc") loadSeg();
 }, true);
 document.addEventListener("click", e => {
   const sd = e.target.closest("[data-sdays]");
@@ -1373,6 +1553,76 @@ document.addEventListener("change", async e => {
     try { bc.img = await resizeImage(t.files[0], 900); renderAdmin(); } catch (err) { notify("Не удалось загрузить фото"); }
   }
 });
+
+// ===== Уровни лояльности =====
+const LV_COL = [["#8d7cf5", "#4a3fa8"], ["#e39a6a", "#8f4f2b"], ["#b9c9e8", "#6a7fa6"], ["#ffd24d", "#ff9a1f"]];
+function renderLevelPill() {
+  const el = $("heroLvl"); if (!el) return;
+  if (!LEVEL) { el.hidden = true; return; }
+  el.hidden = false; el.textContent = `${LEVEL.icon} ${LEVEL.name} · ${LEVEL.spent} очк.`;
+}
+function levelCardHTML() {
+  if (!LEVEL || !CFG) return "";
+  const lv = LEVEL, c = LV_COL[Math.min(lv.idx, 3)], here = CFG.levels[lv.idx], nx = lv.next;
+  const pct = nx ? Math.max(4, Math.min(100, (lv.spent - here.min) / (nx.min - here.min) * 100)) : 100;
+  const ladder = CFG.levels.map((l, i) => `<div class="rung ${i === lv.idx ? "on" : ""}"><span class="ri">${esc(l.icon)}</span>${esc(l.name)}<br><span style="opacity:.85">${l.min ? l.min + "+" : "старт"}</span></div>`).join("");
+  return `<div class="form lvlcard" data-lv="${lv.idx}" style="--l1:${c[0]};--l2:${c[1]}">
+    <div class="lvltop"><div class="lvlmedal">${esc(lv.icon)}</div><div style="flex:1;min-width:0"><h2>Уровень: ${esc(lv.name)}</h2><p class="note" style="margin:2px 0 0">Очки лояльности: <b>${lv.spent}</b></p></div></div>
+    <div class="lvlbar"><i style="width:${pct}%"></i></div>
+    <p class="note">${nx ? `До уровня ${esc(nx.icon)} ${esc(nx.name)} осталось ${Math.max(0, nx.min - lv.spent)} очк.` : "У вас максимальный уровень 👑"}</p>
+    <div class="ladder">${ladder}</div>
+    <p class="note">🎡 Колесо удачи: раз в ${lv.cd} ч.${nx ? ` На следующем уровне: раз в ${nx.cd} ч${nx.bonus ? ` и бонус-купон −${nx.bonus}%` : ""}.` : ""}<br>Очки начисляются за подтверждённые заказы: 1 очко = 1 ${CURRENCY}. Купоны работают на расходники, не на жидкость.</p>
+  </div>`;
+}
+
+// ===== Настройки уровней и колеса (админка) =====
+const ensureCfgDraft = () => { if (!cfgDraft && CFG) cfgDraft = JSON.parse(JSON.stringify(CFG)); };
+function cfgHTML() {
+  ensureCfgDraft(); const c = cfgDraft;
+  if (!c) return `<p class="note">Настройки загрузятся вместе с каталогом.</p>`;
+  const num = (path, v, step = "1") => `<input type="number" min="0" step="${step}" inputmode="decimal" data-cfg="${path}" value="${v}">`;
+  const rows = c.levels.map((l, i) => `<div class="line adm"><div class="admrow">
+      <label>Иконка<input data-cfg="levels.${i}.icon" value="${esc(l.icon)}"></label><label style="flex:2">Название<input data-cfg="levels.${i}.name" value="${esc(l.name)}"></label></div>
+    <div class="admrow"><label>От (очков)${i ? num(`levels.${i}.min`, l.min) : `<input value="0" disabled>`}</label>
+      <label>Колесо раз в (ч)${num(`levels.${i}.cd`, l.cd)}</label>
+      <label>Бонус-купон, %${i ? num(`levels.${i}.bonus`, l.bonus) : `<input value="—" disabled>`}</label></div></div>`).join("");
+  return `<div class="admbox"><p class="note">Очки = сумма подтверждённых заказов (1 очко = 1 ${CURRENCY}). Чем выше уровень, тем чаще крутится колесо. Бонус-купон выдаётся один раз при достижении уровня.</p>
+    ${rows}
+    <div class="name">Колесо удачи</div>
+    <div class="admrow"><label>Большой приз, −%${num("wheel.big.pct", c.wheel.big.pct)}</label><label>Шанс, %${num("wheel.big.chance", c.wheel.big.chance, "0.5")}</label></div>
+    <div class="admrow"><label>Малый приз, −%${num("wheel.small.pct", c.wheel.small.pct)}</label><label>Шанс, %${num("wheel.small.chance", c.wheel.small.chance, "0.5")}</label></div>
+    <p class="note">Купоны с колеса и за уровни не действуют на жидкость. Это правило включено всегда.</p>
+    <button class="add" data-cfgsave>Сохранить настройки</button></div>`;
+}
+async function saveCfg() {
+  const btn = document.querySelector("[data-cfgsave]"); if (btn) btn.disabled = true;
+  try {
+    const { r, j } = await post({ action: "admin_save_cfg", cfg: cfgDraft });
+    if (!r.ok || !j.ok) throw new Error(j.error || r.status);
+    CFG = j.cfg; cfgDraft = null; renderAll(); loadCatalog(); notify("Настройки сохранены ✅");
+  } catch (e) { notify("Не удалось сохранить: " + e.message); if (btn) btn.disabled = false; }
+}
+async function loadSeg() { if (!isAdmin) return; try { const { j } = await post({ action: "admin_segments" }); if (j.ok) { segCounts = j; renderAdmin(); } } catch (e) {} }
+
+document.addEventListener("click", e => { if (e.target.closest("[data-cfgsave]")) saveCfg(); });
+document.addEventListener("input", e => {
+  const path = e.target.dataset && e.target.dataset.cfg; if (!path || !cfgDraft) return;
+  const keys = path.split("."); let o = cfgDraft;
+  keys.slice(0, -1).forEach(k => { o = o[k]; });
+  const k = keys[keys.length - 1];
+  o[k] = typeof o[k] === "number" ? (parseFloat(e.target.value) || 0) : e.target.value;
+});
+
+// волна при нажатии на кнопки
+document.addEventListener("pointerdown", e => {
+  if (calm()) return;
+  const b = e.target.closest(".add,.chip,.gift,.save,.spinbtn,.age button,.bar button");
+  if (!b || b.disabled) return;
+  const r = b.getBoundingClientRect(), d = Math.max(r.width, r.height) * 2, w = document.createElement("span");
+  w.className = "rip"; w.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+  b.appendChild(w); setTimeout(() => w.remove(), 600);
+}, { passive: true });
+
 renderHours();
 
 renderAll();
