@@ -31,6 +31,10 @@
   .top { position:sticky; top:0; z-index:5; background:var(--bg); margin:0 -14px; padding:4px 14px 2px; transition:background .25s; }
   .tabs { display:flex; gap:4px; padding:2px 2px 6px; overflow-x:auto; scrollbar-width:none; }
   .tabs::-webkit-scrollbar { display:none; }
+  .tabs .tab { font-size:12px; }
+  .quick { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px; }
+  .quick .add { margin:0; }
+  .nopromo { text-align:center; margin-bottom:4px; }
   .tab { position:relative; flex:1 1 0; min-width:0; display:flex; flex-direction:column; align-items:center; gap:1px; border:2px solid var(--outline); background:var(--card); color:var(--ink); font:inherit; font-weight:800; font-size:9.5px; padding:6px 0 7px; border-radius:14px; white-space:nowrap; cursor:pointer; box-shadow:var(--press); }
   .ti { font-size:17px; line-height:1.15; }
   .tab.on { background:var(--ink); color:var(--bg); border-color:var(--ink); }
@@ -475,12 +479,11 @@ const pic = p => p.img ? `<img src="${p.img}" alt="${p.name}">` : `<span class="
 
 function renderTabs() {
   const { count } = totals();
-  const t = (v, icon, label, extra = "") => `<button class="tab ${view === v ? "on" : ""}" data-view="${v}"><span class="ti">${icon}</span><span>${label}</span>${extra}</button>`;
+  const t = (v, icon, label, extra = "") => `<button class="tab ${view === v || (v === "profile" && (view === "favs" || view === "cart")) ? "on" : ""}" data-view="${v}"><span class="ti">${icon}</span><span>${label}</span>${extra}</button>`;
   const spinReady = inTelegram && wheelInfo && wheelLeft() <= 0;
-  $("tabs").innerHTML = t("catalog", "🧪", "Каталог") + t("promos", "🔥", "Акции", activePromos().length ? `<span class="badge">${activePromos().length}</span>` : "") +
-    t("wheel", "🎡", "Колесо", spinReady ? `<span class="badge">!</span>` : "") +
-    t("cart", "🛒", "Корзина", count ? `<span class="badge">${count}</span>` : "") +
-    t("favs", "♥", "Любимое") +
+  const pc = activePromos().length;
+  $("tabs").innerHTML = t("catalog", "🧪", "Каталог") +
+    t("promos", "🔥", "Акции", pc ? `<span class="badge">${pc}</span>` : spinReady ? `<span class="badge">!</span>` : "") +
     t("reviews", "⭐", "Отзывы", pending.length ? `<span class="badge">${pending.length}</span>` : "") +
     t("profile", "👤", "Профиль");
 }
@@ -530,7 +533,8 @@ function renderGrid() {
 function renderProfile() {
   $("profileView").hidden = view !== "profile";
   if (view !== "profile") return;
-  $("profileView").innerHTML = levelCardHTML() + `<div class="form"><h2>Мой профиль</h2>${fieldsHTML()}
+  const n = totals().count;
+  $("profileView").innerHTML = `<div class="quick"><button class="add" data-view="cart">🛒 Корзина${n ? ` (${n})` : ""}</button><button class="add alt" data-view="favs">♥ Любимое</button></div>` + levelCardHTML() + `<div class="form"><h2>Мой профиль</h2>${fieldsHTML()}
     <p class="note">Сохраняются на телефоне и подставляются в заказ.</p></div>` +
     scheduleCardHTML() +
     refCardHTML() +
@@ -573,9 +577,11 @@ function renderCheckout() {
 function renderCity() { const b = $("heroCity"); if (!b) return; b.hidden = !form.city; b.textContent = "📍 " + form.city; }
 function renderAll() { renderCity(); renderHours(); renderLevelPill(); renderTabs(); renderCats(); renderGrid(); renderPromos(); renderWheel(); renderCart(); renderReviews(); renderPlate(); renderProfile(); renderAdmin(); renderCheckout(); }
 function setView(v) {
+  const toWheel = v === "wheel"; if (toWheel) v = "promos";
   view = v; enterNext = true;
   document.body.classList.add("vin"); clearTimeout(vinT); vinT = setTimeout(() => document.body.classList.remove("vin"), 1300);
   renderAll(); window.scrollTo(0, 0);
+  if (toWheel) { const w = $("wheelView"); if (w) w.scrollIntoView({ block: "start" }); }
   if (v === "admin") { loadCatalog().then(loadOrders); loadUsers(); loadSeg(); if (adminOpen.stats) loadStats(); if (adminOpen.hook) loadHook(); }
   if (v === "reviews") loadReviews();
   if (v === "profile" && refInfo && refInfo.available && !celebrated) { celebrated = true; confetti(); }
@@ -950,8 +956,9 @@ function bumpCart() {
 }
 function flyToCart(r) {
   if (calm()) return;
-  const tab = document.querySelector('.tab[data-view="cart"]'); if (!tab || !tab.animate) return;
-  const t = tab.getBoundingClientRect();
+  if (!document.body.animate) return;
+  const bb = $("barBtn"), br = bb && bb.offsetParent ? bb.getBoundingClientRect() : null;
+  const t = br && br.width ? br : { left: innerWidth / 2 - 20, top: innerHeight - 40, width: 40, height: 40 };
   const x0 = r.left + r.width / 2 - 14, y0 = r.top + r.height / 2 - 14;
   const dx = t.left + t.width / 2 - 14 - x0, dy = t.top + t.height / 2 - 14 - y0;
   const dot = document.createElement("div");
@@ -987,7 +994,7 @@ function renderPromos() {
       <div class="promotop"><span class="promotag">🔥 Акция</span>${p.endsAt ? `<span class="timer ${p.endsAt - nowS() < 3600000 ? "hot" : ""}" data-ends="${p.endsAt}">⏳ ${fmtLeft(p.endsAt - nowS())}</span>` : ""}</div>
       ${p.img ? `<img class="promoimg" src="${p.img}" alt="">` : ""}
       <div class="info">${p.title ? `<div class="name promotitle">${esc(p.title)}</div>` : ""}${p.text ? `<div class="promotext">${esc(p.text)}</div>` : ""}</div></div></article>`).join("")
-    : `<div class="empty">${ghostSVG("sleepy")}<br>Пока акций нет.<br>Загляните позже 🎈<br><button class="add" data-view="catalog" style="margin-top:14px">В каталог</button></div>`;
+    : `<p class="note nopromo">Сейчас акций нет. Загляните позже 🎈</p>`;
 }
 
 // таймеры акций тикают каждую секунду; закончившаяся акция исчезает сама
@@ -1214,8 +1221,8 @@ const POINTER_SVG = `<svg class="pointer" viewBox="0 0 36 46" aria-hidden="true"
   <path d="M18 45L3 18C-1 9 5 1 18 1s19 8 15 17z" fill="url(#wgPin)" stroke="#241b4b" stroke-width="2.2" stroke-linejoin="round"/><circle cx="18" cy="16" r="5" fill="#241b4b"/><circle cx="16.5" cy="14.5" r="1.6" fill="#fff"/></svg>`;
 
 function renderWheel() {
-  $("wheelView").hidden = view !== "wheel";
-  if (view !== "wheel" || spinning) return;
+  $("wheelView").hidden = view !== "promos";
+  if (view !== "promos" || spinning) return;
   const left = wheelLeft(), w = wheelPrizes(), lv = LEVEL, cd = lv ? lv.cd : 32;
   $("wheelView").innerHTML = `<div class="form" style="text-align:center"><h2>Колесо удачи 🎡</h2>
       <p class="note">Крутите раз в ${cd} ч и выигрывайте скидки. Купон не сгорает.</p>
@@ -1257,7 +1264,7 @@ async function spin() {
 setInterval(() => {
   if (!wheelInfo) return;
   const left = wheelLeft(), b = $("spinBtn");
-  if (b && !spinning && view === "wheel") { b.textContent = spinLabel(left, inTelegram); b.disabled = left > 0 || !inTelegram; }
+  if (b && !spinning && view === "promos") { b.textContent = spinLabel(left, inTelegram); b.disabled = left > 0 || !inTelegram; }
   if (wheelInfo.waiting && left <= 0 && !spinning) { wheelInfo.waiting = false; renderAll(); }
 }, 1000);
 
