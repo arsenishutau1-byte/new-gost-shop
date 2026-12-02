@@ -198,6 +198,12 @@
   .coupon::before { left:-7px; }
   .coupon::after { right:-7px; }
   .coupon .add { margin-left:auto; background:#241b4b !important; color:#fff !important; border-color:#241b4b !important; box-shadow:none !important; }
+  .pbadge { display:inline-block; margin-left:6px; padding:2px 7px; border-radius:999px; font-size:11px; font-weight:900; color:#fff; background:linear-gradient(135deg,#ff7a3d,#ff3d6e); vertical-align:middle; }
+  .promodisc { display:inline-block; margin:6px 0 2px; padding:4px 12px; border-radius:999px; font-weight:900; font-size:15px; color:#241b4b; background:var(--sun); }
+  .promoon { margin:0; padding:10px 12px; border-radius:12px; font-weight:800; font-size:13.5px; color:#fff; background:linear-gradient(135deg,rgba(255,122,61,.95),rgba(255,61,110,.95)); }
+  .pick { display:flex; flex-direction:column; gap:8px; }
+  .pick .chip { text-align:left; padding:10px 14px; border-radius:14px; }
+  .pick .chip small { display:block; font-weight:700; opacity:.85; }
   .old { opacity:.55; font-weight:700; margin-right:6px; text-decoration:line-through; }
   .stars { display:flex; gap:2px; }
   .star { border:0; background:none; font-size:36px; line-height:1; color:var(--hint); cursor:pointer; padding:0 3px; }
@@ -494,6 +500,14 @@ function renderCats() {
     `<button class="chip ${c === activeCat ? "on" : ""}" data-cat="${c}">${c}</button>`).join("");
 }
 
+// остатки по городам: с сервера приходит stocks { "Минск": n, "Молодечно": n }, покупатель видит свой город
+function applyCity() {
+  for (const p of PRODUCTS) if (p.stocks) p.stock = Math.max(0, Number(p.stocks[form.city || CITIES[0]]) || 0);
+  for (const id in cart) {
+    const p = PRODUCTS.find(x => x.id == id), m = p ? left(p) : 0;
+    if (!m) delete cart[id]; else if (cart[id] > m) cart[id] = m;
+  }
+}
 const left = p => typeof p.stock === "number" ? p.stock : Infinity;
 const stockLabel = p => typeof p.stock !== "number" ? "" :
   p.stock <= 0 ? `<div class="stock out">Нет в наличии</div>` :
@@ -514,7 +528,7 @@ const cardHTML = (p, i) => {
       <div class="pic" style="--tint:${p.tint || "#e4defa"}">${pic(p)}${lowTag(p)}
         <button class="like ${fav ? "on" : ""}" data-like="${p.id}" aria-pressed="${fav}" aria-label="В избранное">${HEART}</button></div>
       <div class="info"><div class="name">${p.name}</div><div class="desc">${p.desc}</div>${stockLabel(p)}
-      <div class="row"><span class="price">${fmt(p.price)}</span>${qtyControls(p)}</div></div></article>`;
+      <div class="row"><span class="price">${unitPromo(p) ? `<s class="old">${fmt(p.price)}</s>${fmt(round2(p.price - unitPromo(p)))}` : fmt(p.price)}</span>${qtyControls(p)}</div></div></article>`;
 };
 
 function renderGrid() {
@@ -551,7 +565,7 @@ function renderCart() {
   }
   $("cartView").innerHTML = items.map(p => `<div class="line">
       <div class="thumb" style="--tint:${p.tint || "#e4defa"}">${pic(p)}</div>
-      <div class="lname"><div class="name">${p.name}</div><div class="desc">${fmt(p.price)} × ${cart[p.id]} = ${fmt(p.price * cart[p.id])}</div></div>
+      <div class="lname"><div class="name">${p.name}${unitPromo(p) ? `<span class="pbadge">акция</span>` : ""}</div><div class="desc">${fmt(p.price)} × ${cart[p.id]} = ${fmt(p.price * cart[p.id])}</div></div>
       ${qtyControls(p)}</div>`).join("") +
     totalHTML() +
     `<div class="form">
@@ -648,7 +662,7 @@ function mainAction() { view === "cart" ? checkout() : setView("cart"); }
 document.addEventListener("click", e => {
   const sc = e.target.closest("[data-setcity]");
   if (sc) {
-    form.city = sc.dataset.setcity; saveJSON("gs_profile", form);
+    form.city = sc.dataset.setcity; saveJSON("gs_profile", form); applyCity();
     $("cityAsk").hidden = true;
     if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
     renderAll(); return;
@@ -724,10 +738,7 @@ async function loadCatalog() {
     if (j.pending) pending = j.pending;
     if (selCoupon && !coupons.some(k => k.id === selCoupon)) selCoupon = null;
     if (Array.isArray(j.products)) PRODUCTS.splice(0, PRODUCTS.length, ...j.products);
-    for (const id in cart) {
-      const p = PRODUCTS.find(x => x.id == id), m = p ? left(p) : 0;
-      if (!m) delete cart[id]; else if (cart[id] > m) cart[id] = m;
-    }
+    applyCity();
     renderAll();
   } catch (e) {}
 }
@@ -768,18 +779,18 @@ function renderAdmin() {
       </div>
       <div class="admrow">
         <label>Цена (${CURRENCY})<input type="number" min="0" step="0.5" inputmode="decimal" data-adm="price" data-id="${p.id}" value="${p.price}"></label>
-        <label>Количество, шт.<input type="number" min="0" step="1" inputmode="numeric" data-adm="stock" data-id="${p.id}" value="${typeof p.stock === "number" ? p.stock : 0}"></label>
+        ${CITIES.map(c => `<label>${c}, шт.<input type="number" min="0" step="1" inputmode="numeric" data-adm="stock" data-city="${c}" data-id="${p.id}" value="${p.stocks ? p.stocks[c] || 0 : (typeof p.stock === "number" ? p.stock : 0)}"></label>`).join("")}
         <label>Категория<select data-adm="cat" data-id="${p.id}">${catOptions(p.cat)}</select></label>
       </div></div>`).join("");
   $("adminView").innerHTML = `<div class="form" style="margin-bottom:12px"><h2>Управление магазином</h2>
-      <p class="note">Меняйте название, цену и количество, нажмите на фото 📷, чтобы заменить его. Покупатели видят остаток у каждого вкуса. После правок нажмите «Сохранить».</p></div>
+      <p class="note">Меняйте название, цену и остатки отдельно для Минска и Молодечно. Покупатель видит остаток своего города. Нажмите на фото 📷, чтобы заменить его. После правок нажмите «Сохранить».</p></div>
     ${ordersHTML()}${giftHTML()}${adminToolsHTML()}${promosAdminHTML()}${saveBtn}${rows}
     <div class="form" style="margin:12px 0"><h2>Добавить товар</h2>
       <label>Название<input data-nf="name" value="${esc(draft.name)}" placeholder="Например, Манго лёд"></label>
       <label>Описание<input data-nf="desc" value="${esc(draft.desc)}" placeholder="PODONKI V1 · 60 MG"></label>
       <label>Категория<select data-nf="cat">${catOptions(draft.cat)}</select></label>
       <label>Цена (${CURRENCY})<input type="number" min="0" step="0.5" inputmode="decimal" data-nf="price" value="${draft.price}"></label>
-      <label>Количество, шт.<input type="number" min="0" step="1" inputmode="numeric" data-nf="stock" value="${draft.stock}"></label>
+      ${CITIES.map(c => `<label>Остаток: ${c}, шт.<input type="number" min="0" step="1" inputmode="numeric" data-nf="stock:${c}" value="${draft["stock:" + c] || ""}"></label>`).join("")}
       <label>Фото<input type="file" accept="image/*" data-nf="photo"></label>
       ${draft.img ? `<div class="thumb"><img src="${draft.img}" alt=""></div>` : ""}
       <button class="add" data-addprod>Добавить в список</button></div>
@@ -812,9 +823,10 @@ document.addEventListener("click", e => {
     const price = parseFloat(draft.price);
     if (!draft.name.trim() || !(price >= 0)) { notify("Укажите название и цену"); return; }
     const id = PRODUCTS.reduce((m, p) => Math.max(m, p.id), 0) + 1;
-    PRODUCTS.push({ id, cat: draft.cat, name: draft.name.trim(), desc: draft.desc.trim(), price,
-                    stock: Math.max(0, parseInt(draft.stock, 10) || 0), tint: "#ffffff", img: draft.img });
-    Object.assign(draft, { name: "", desc: "", price: "", stock: "", img: "" });
+    const stocks = {}; CITIES.forEach(c => { stocks[c] = Math.max(0, parseInt(draft["stock:" + c], 10) || 0); });
+    PRODUCTS.push({ id, cat: draft.cat, name: draft.name.trim(), desc: draft.desc.trim(), price, stocks, tint: "#ffffff", img: draft.img });
+    applyCity();
+    Object.assign(draft, { name: "", desc: "", price: "", img: "" }); CITIES.forEach(c => { draft["stock:" + c] = ""; });
     notify("Добавлено в список. Нажмите «Сохранить изменения».");
     renderAll();
   }
@@ -826,7 +838,11 @@ document.addEventListener("input", e => {
     const p = PRODUCTS.find(x => x.id === +t.dataset.id);
     if (!p) return;
     if (a === "price") p.price = Math.max(0, parseFloat(t.value) || 0);
-    else if (a === "stock") p.stock = Math.max(0, Math.floor(parseFloat(t.value) || 0));
+    else if (a === "stock") {
+      const v = Math.max(0, Math.floor(parseFloat(t.value) || 0));
+      if (!p.stocks) p.stocks = {};
+      p.stocks[t.dataset.city || CITIES[0]] = v; applyCity();
+    }
     else p[a] = t.value;
   } else if (nf && nf !== "photo") draft[nf] = t.value;
 });
@@ -870,7 +886,7 @@ function orderCard(o) {
       <div class="name">${esc(o.customer.first_name)} ${esc(o.customer.last_name)} · ${o.total} ${esc(o.currency)}</div>
       <div class="desc">${esc(o.customer.phone)} · ${esc(o.customer.address)}</div>
       <div class="desc">${o.items.map(i => `${esc(i.name)} ×${i.qty}`).join(", ")}</div>
-      <div class="desc">${STATUS[o.status] || o.status}${o.liquid ? " · есть жидкость" : ""}${o.levelPct ? ` · скидка уровня −${o.levelPct}%` : ""}${o.couponPct ? ` · купон −${o.couponPct}%` : ""}</div>
+      <div class="desc">${STATUS[o.status] || o.status}${o.liquid ? " · есть жидкость" : ""}${o.city ? ` · 🏙 ${esc(o.city)}` : ""}${o.promoDiscount ? ` · акция −${o.promoDiscount} ${esc(o.currency)}` : ""}${o.levelPct ? ` · скидка уровня −${o.levelPct}%` : ""}${o.couponPct ? ` · купон −${o.couponPct}%` : ""}</div>
       ${o.status === "new" ? `<div class="admrow" style="margin-top:8px"><button class="add" data-order="${o.id}" data-status="done">✅ Подтвердить</button><button class="add alt" data-order="${o.id}" data-status="cancelled">Отменить</button></div>` : ""}
       <div class="admrow" style="margin-top:6px"><button class="add alt" data-giveto="${o.userId}" data-gname="${esc(o.customer.first_name + " " + o.customer.last_name)}" data-guser="${esc(o.username || "")}">🎟 Выдать купон</button></div>
     </div></div>`;
@@ -905,7 +921,7 @@ async function claimGift(id) {
   if (!ok) return;
   try {
     const { r, j } = await post({ action: "claim_reward", productId: id,
-      customer: { first_name: form.first.trim(), last_name: form.last.trim(), phone: form.phone, address: form.addr.trim() } });
+      customer: { first_name: form.first.trim(), last_name: form.last.trim(), phone: form.phone, city: form.city, address: form.city + ", " + form.addr.trim() } });
     if (!r.ok || !j.ok) throw new Error(j.error || r.status);
     confetti();
     notify("Подарок оформлен 🎁 Мы скоро свяжемся с вами.");
@@ -977,6 +993,20 @@ let PROMOS = [];
 
 const nowS = () => Date.now() + promoOffset;
 const activePromos = () => PROMOS.filter(p => !p.endsAt || p.endsAt > nowS());
+const round2 = n => Math.round(n * 100) / 100;
+// скидка на 1 шт. товара: самая выгодная из идущих акций (как на сервере)
+function unitPromo(p) {
+  let best = 0;
+  for (const pr of activePromos()) {
+    const v = Number(pr.discVal) || 0; if (!(v > 0)) continue;
+    if (Array.isArray(pr.products) && pr.products.length && !pr.products.includes(p.id)) continue;
+    const d = pr.discType === "byn" ? Math.min(p.price, v) : round2(p.price * Math.min(100, v) / 100);
+    if (d > best) best = d;
+  }
+  return best;
+}
+const promoDiscLabel = p => !(Number(p.discVal) > 0) ? "" : `−${p.discType === "byn" ? fmt(Number(p.discVal)) : p.discVal + "%"} ${
+  Array.isArray(p.products) && p.products.length ? "на: " + p.products.map(id => (PRODUCTS.find(x => x.id === id) || {}).name).filter(Boolean).map(esc).join(", ") : "на всё"}`;
 const pad2 = n => String(n).padStart(2, "0");
 const fmtLeft = ms => { const t = Math.max(0, Math.floor(ms / 1000)), d = Math.floor(t / 86400); return (d ? d + "д " : "") + [Math.floor(t % 86400 / 3600), Math.floor(t % 3600 / 60), t % 60].map(pad2).join(":"); };
 const fmtDate = ts => new Date(ts).toLocaleString("ru-RU", { timeZone: SHOP_TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -993,7 +1023,7 @@ function renderPromos() {
   $("promosView").innerHTML = list.length ? list.map(p => `<article class="promocard"><div class="promoin">
       <div class="promotop"><span class="promotag">🔥 Акция</span>${p.endsAt ? `<span class="timer ${p.endsAt - nowS() < 3600000 ? "hot" : ""}" data-ends="${p.endsAt}">⏳ ${fmtLeft(p.endsAt - nowS())}</span>` : ""}</div>
       ${p.img ? `<img class="promoimg" src="${p.img}" alt="">` : ""}
-      <div class="info">${p.title ? `<div class="name promotitle">${esc(p.title)}</div>` : ""}${p.text ? `<div class="promotext">${esc(p.text)}</div>` : ""}</div></div></article>`).join("")
+      <div class="info">${p.title ? `<div class="name promotitle">${esc(p.title)}</div>` : ""}${promoDiscLabel(p) ? `<div class="promodisc">${promoDiscLabel(p)}</div>` : ""}${p.text ? `<div class="promotext">${esc(p.text)}</div>` : ""}</div></div></article>`).join("")
     : `<p class="note nopromo">Сейчас акций нет. Загляните позже 🎈</p>`;
 }
 
@@ -1023,7 +1053,13 @@ function promosAdminHTML() {
         <div class="lname"><input data-pr="title" data-pid="${p.id}" value="${esc(p.title)}" placeholder="Заголовок акции"></div>
         <button class="del" data-pdel="${p.id}" aria-label="Удалить">✕</button>
       </div>
-      <textarea data-pr="text" data-pid="${p.id}" rows="3" placeholder="Описание: условия, что получает покупатель">${esc(p.text)}</textarea>
+      <textarea data-pr="text" data-pid="${p.id}" rows="3" placeholder="Текст акции">${esc(p.text)}</textarea>
+      <div class="durrow">
+        <label>Скидка<input type="number" min="0" step="0.5" inputmode="decimal" data-pr="discVal" data-pid="${p.id}" value="${p.discVal || ""}" placeholder="0 = без скидки"></label>
+        <label>В чём<select data-pr="discType" data-pid="${p.id}"><option value="pct" ${p.discType !== "byn" ? "selected" : ""}>%</option><option value="byn" ${p.discType === "byn" ? "selected" : ""}>${CURRENCY} за 1 шт.</option></select></label>
+      </div>
+      <div class="note">На какие товары:</div>
+      <div class="gifts"><button class="chip ${!(p.products || []).length ? "on" : ""}" data-pprod="${p.id}|all">Все товары</button>${PRODUCTS.map(x => `<button class="chip ${(p.products || []).includes(x.id) ? "on" : ""}" data-pprod="${p.id}|${x.id}">${esc(x.name)}</button>`).join("")}</div>
       <div class="durrow">
         <label>Длительность<input type="number" min="0" step="1" inputmode="numeric" data-pr="durVal" data-pid="${p.id}" value="${dv}"></label>
         <label>Единица<select data-pr="durUnit" data-pid="${p.id}"><option value="h" ${du === "h" ? "selected" : ""}>часов</option><option value="d" ${du === "d" ? "selected" : ""}>дней</option></select></label>
@@ -1032,7 +1068,7 @@ function promosAdminHTML() {
       <div class="promostat">${promoStatus(p)}</div></div>`;
   }).join("");
   return `<div class="form" style="margin-bottom:12px"><h2>Акции</h2>
-      <p class="note">Покупатели видят акцию во вкладке «Акции» с обратным отсчётом. Когда время выйдет, акция пропадёт сама. Срок 0 = без ограничения. Если изменить срок, таймер запустится заново при сохранении. После правок нажмите «Сохранить акции».</p></div>
+      <p class="note">Укажите срок, текст, фото и скидку (в % или ${CURRENCY}). Скидка по акции не суммируется с купоном: покупатель выбирает одно в корзине. Покупатели видят акцию во вкладке «Акции» с обратным отсчётом. Когда время выйдет, акция пропадёт сама. Срок 0 = без ограничения. Если изменить срок, таймер запустится заново при сохранении. После правок нажмите «Сохранить акции».</p></div>
     ${rows}<button class="add" data-addpromo style="margin-bottom:10px">+ Добавить акцию</button>
     <button class="save" data-savepromos>Сохранить акции</button>`;
 }
@@ -1044,7 +1080,8 @@ async function savePromos() {
     const payload = PROMOS.map(p => {
       const edited = p.durVal !== undefined;
       const hrs = edited ? (parseFloat(p.durVal) || 0) * (p.durUnit === "d" ? 24 : 1) : (p.dur || 0);
-      return { id: p.id, title: p.title, text: p.text, img: p.img, dur: hrs, restart: !!p.restart };
+      return { id: p.id, title: p.title, text: p.text, img: p.img, dur: hrs, restart: !!p.restart,
+               discType: p.discType === "byn" ? "byn" : "pct", discVal: Math.max(0, parseFloat(p.discVal) || 0), products: p.products || [] };
     });
     const { r, j } = await post({ action: "admin_save_promos", promos: payload });
     if (!r.ok || !j.ok) throw new Error(j.error || r.status);
@@ -1061,7 +1098,14 @@ async function savePromos() {
 
 document.addEventListener("click", e => {
   if (e.target.closest("[data-savepromos]")) { savePromos(); return; }
-  if (e.target.closest("[data-addpromo]")) { PROMOS.push({ id: Date.now(), title: "", text: "", img: "", durVal: 3, durUnit: "d", restart: true }); renderAdmin(); return; }
+  if (e.target.closest("[data-addpromo]")) { PROMOS.push({ id: Date.now(), title: "", text: "", img: "", durVal: 3, durUnit: "d", restart: true, discType: "pct", discVal: 0, products: [] }); renderAdmin(); return; }
+  const pp = e.target.closest("[data-pprod]");
+  if (pp) {
+    const [id, x] = pp.dataset.pprod.split("|"), p = PROMOS.find(q => String(q.id) === id); if (!p) return;
+    if (x === "all") p.products = [];
+    else { const n = +x, l = p.products || []; p.products = l.includes(n) ? l.filter(v => v !== n) : [...l, n]; }
+    renderAdmin(); return;
+  }
   const pd = e.target.closest("[data-pdur]");
   if (pd) { const [id, h] = pd.dataset.pdur.split("|"), p = PROMOS.find(x => String(x.id) === id); if (p) { const [v, u] = durParts(+h); p.durVal = v; p.durUnit = u; p.restart = true; renderAdmin(); } return; }
   const d = e.target.closest("[data-pdel]");
@@ -1174,21 +1218,38 @@ const wheelLeft = () => wheelInfo ? Math.max(0, wheelInfo.at - Date.now()) : 0;
 const hms = ms => { const t = Math.ceil(ms / 1000); return [Math.floor(t / 3600), Math.floor(t % 3600 / 60), t % 60].map(n => String(n).padStart(2, "0")).join(":"); };
 const spinLabel = (left, can) => !can ? "Откройте магазин в Telegram" : left > 0 ? `Следующая попытка через ${hms(left)}` : "Крутить колесо 🎡";
 
-const promoBlocksCoupon = () => activePromos().length > 0;   // пока идёт акция, купон не работает
-const activeCoupon = () => promoBlocksCoupon() ? null : (coupons.find(k => k.id === selCoupon) || null);
+// Купон и акция не суммируются: покупатель выбирает одно (selCoupon = null → акция)
+const activeCoupon = () => coupons.find(k => k.id === selCoupon) || null;
 const levelPct = () => (LEVEL && LEVEL.disc) || 0;                  // постоянная скидка уровня
-// сначала скидка уровня, затем купон на оставшуюся сумму
-const discountOf = sum => { const l = Math.round(sum * levelPct()) / 100, c = activeCoupon(); return { level: l, coupon: c ? Math.round((sum - l) * c.pct) / 100 : 0 }; };
-const payable = () => { const s = totals().sum, d = discountOf(s); return Math.round((s - d.level - d.coupon) * 100) / 100; };
+// скидка по акциям на всю корзину (без купона)
+const cartPromo = () => round2(PRODUCTS.reduce((t, p) => t + (cart[p.id] || 0) * unitPromo(p), 0));
+// порядок как на сервере: акция (или купон) → скидка уровня → купон
+const discountOf = sum => {
+  const c = activeCoupon(), promo = c ? 0 : cartPromo(), base = sum - promo;
+  const l = Math.round(base * levelPct()) / 100;
+  return { promo, level: l, coupon: c ? Math.round((base - l) * c.pct) / 100 : 0 };
+};
+const payable = () => { const s = totals().sum, d = discountOf(s); return Math.round((s - d.promo - d.level - d.coupon) * 100) / 100; };
 
 function totalHTML() {
-  const sum = totals().sum, c = activeCoupon(), d = discountOf(sum), cut = d.level + d.coupon;
-  const box = !coupons.length ? "" : promoBlocksCoupon()
-    ? `<div class="form couponbox nocoupon" style="margin-bottom:10px"><h2>Купон 🎟</h2><p class="note">🚫 Во время акции купоны не работают. Скидка уровня действует.</p></div>`
-    : `<div class="form couponbox" style="margin-bottom:10px"><h2>Купон 🎟</h2><div class="gifts">
+  const sum = totals().sum, c = activeCoupon(), d = discountOf(sum), cut = d.promo + d.level + d.coupon;
+  const live = activePromos(), pr = cartPromo();
+  const banner = live.length ? `<p class="promoon">🔥 Сейчас акция: ${live.map(p => esc(p.title || "без названия")).join(", ")}</p>` : "";
+  let box = "";
+  if (coupons.length && pr > 0) {
+    // есть и акция, и купон: покупатель выбирает одно
+    const save = k => { const base = sum, l = Math.round(base * levelPct()) / 100; return Math.round((base - l) * k.pct) / 100; };
+    box = `<div class="form couponbox" style="margin-bottom:10px"><h2>Скидка</h2>${banner}
+      <p class="note">Акция и купон вместе не действуют. Выберите одно:</p><div class="pick">
+      <button class="chip ${!c ? "on" : ""}" data-coupon="">🔥 По акции<small>скидка ${fmt(pr)}</small></button>
+      ${coupons.map(k => `<button class="chip ${c && c.id === k.id ? "on" : ""}" data-coupon="${k.id}">🎟 Купон −${k.pct}%<small>скидка ${fmt(save(k))}</small></button>`).join("")}</div></div>`;
+  } else if (coupons.length) {
+    box = `<div class="form couponbox" style="margin-bottom:10px"><h2>Купон 🎟</h2>${banner}<div class="gifts">
       <button class="chip ${!c ? "on" : ""}" data-coupon="">Без купона</button>
       ${coupons.map(k => `<button class="chip ${c && c.id === k.id ? "on" : ""}" data-coupon="${k.id}">−${k.pct}%</button>`).join("")}</div></div>`;
+  } else if (banner) box = `<div style="margin-bottom:10px">${banner}</div>`;
   return box + `<div class="total"><span>Итого</span>${cut ? `<span><s class="old">${fmt(sum)}</s><b>${fmt(Math.round((sum - cut) * 100) / 100)}</b></span>` : `<b>${fmt(sum)}</b>`}</div>` +
+    (d.promo ? `<p class="note" style="margin:-6px 6px 6px">🔥 Скидка по акции: ${fmt(d.promo)}</p>` : "") +
     (d.level ? `<p class="note" style="margin:-6px 6px 6px">${esc(LEVEL.icon)} Скидка уровня ${esc(LEVEL.name)} −${LEVEL.disc}%: ${fmt(d.level)}</p>` : "") +
     (c ? `<p class="note" style="margin:-6px 6px 12px">Купон −${c.pct}%: скидка ${fmt(d.coupon)}</p>` : "");
 }
@@ -1226,13 +1287,13 @@ function renderWheel() {
   const left = wheelLeft(), w = wheelPrizes(), lv = LEVEL, cd = lv ? lv.cd : 32;
   $("wheelView").innerHTML = `<div class="form" style="text-align:center"><h2>Колесо удачи 🎡</h2>
       <p class="note">Крутите раз в ${cd} ч и выигрывайте скидки. Купон не сгорает.</p>
-      <div class="rule">🚫 <b>Важно:</b> купоны не работают во время акций. Скидка уровня работает всегда.</div>
+      <div class="rule">ℹ️ Купон и скидка по акции не суммируются: в корзине выберите, что выгоднее. Скидка уровня работает всегда.</div>
       ${lv ? `<p class="note">${esc(lv.icon)} ${lv.idx < 0 ? "Сделайте первую покупку, и колесо будет крутиться чаще" : `Ваш уровень: <b>${esc(lv.name)}</b>. Чем выше уровень, тем чаще можно крутить`}.</p>` : ""}</div>
     <div class="wheelbox" id="wheelBox">${POINTER_SVG}<div class="wheelrot" id="wheelRot" style="transform:rotate(${wheelRot}deg)">${wheelSVG()}</div></div>
     <button class="spinbtn" id="spinBtn" data-spin ${left > 0 || !inTelegram ? "disabled" : ""}>${spinLabel(left, inTelegram)}</button>
     <div class="legend"><span class="lg1">−${w.small.pct}% · шанс ${w.small.chance}%</span><span class="lg2">−${w.big.pct}% · шанс ${w.big.chance}%</span><span>👻 · без купона</span></div>
     <div class="form" style="margin-bottom:12px"><h2>Мои купоны 🎟</h2>${coupons.length ? "" : `<p class="note">Купонов пока нет. Покрутите колесо!</p>`}</div>
-    ${coupons.map(k => `<div class="coupon"><div><b>−${k.pct}%</b><small>на любой товар</small><span class="liqno">не вместе с акциями</span></div><button class="add" data-view="cart" data-usecoupon="${k.id}">Использовать</button></div>`).join("")}`;
+    ${coupons.map(k => `<div class="coupon"><div><b>−${k.pct}%</b><small>на любой товар</small><span class="liqno">не вместе с акцией</span></div><button class="add" data-view="cart" data-usecoupon="${k.id}">Использовать</button></div>`).join("")}`;
 }
 
 async function spin() {
@@ -1342,7 +1403,7 @@ function showWheelResult(pct) {
   $("wheelGhost").innerHTML = ghostSVG(pct ? "party" : "sleepy");
   $("wheelResT").textContent = pct ? `Скидка −${pct}%! 🎉` : "Призрак забрал приз 👻";
   $("wheelResP").textContent = pct
-    ? "Купон лежит в «Мои купоны». Во время акций он не работает."
+    ? "Купон лежит в «Мои купоны». Его нельзя совместить с акцией."
     : `Не повезло. Следующая попытка через ${LEVEL ? LEVEL.cd : 32} ч.`;
   $("wheelRes").hidden = false;
   if (pct) confetti();
