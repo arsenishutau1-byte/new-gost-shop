@@ -122,6 +122,12 @@
   .bar button { width:100%; border:2px solid var(--edge); padding:14px; border-radius:16px; background:var(--accent); color:#fff; font:inherit; font-weight:900; font-size:16px; cursor:pointer; box-shadow:var(--press); }
   .age { position:fixed; inset:0; z-index:50; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:24px; text-align:center; }
   .age .ghost { width:96px; height:108px; }
+  .cities { display:flex; flex-direction:column; gap:10px; width:min(280px,100%); margin-top:4px; }
+  .cities button { margin:0; width:100%; font-size:17px; }
+  .citypill { display:inline-block; margin-top:4px; padding:3px 10px; border:1.5px solid rgba(255,255,255,.6); border-radius:999px; background:rgba(255,255,255,.18); color:#fff; font:inherit; font-size:12px; font-weight:800; cursor:pointer; }
+  .citysel { display:flex; flex-direction:column; gap:5px; font-size:13px; font-weight:800; }
+  .citysel div { display:flex; gap:8px; }
+  .citysel .chip { flex:1; }
   .age h2 { margin:0; font-size:26px; font-weight:900; }
   .age p { margin:0; color:var(--hint); font-weight:600; max-width:300px; }
   .age button { border:2px solid var(--edge); background:var(--accent); color:#fff; font:inherit; font-weight:900; padding:13px 28px; border-radius:16px; cursor:pointer; margin-top:8px; box-shadow:var(--press); }
@@ -318,10 +324,8 @@
   @keyframes spinslow { to { transform:rotate(360deg); } }
   .wheelrot { position:relative; z-index:1; }
   .wheelbox .pointer { position:absolute; top:-18px; left:50%; width:36px; height:46px; margin-left:-18px; border:0; z-index:3; transform-origin:50% 22%; filter:drop-shadow(0 3px 5px rgba(0,0,0,.55)); }
-  .wheelbox.go .pointer { animation:tick .16s linear infinite; }
-  @keyframes tick { 50% { transform:rotate(-14deg); } }
   .wheelbox.win .wheelrot { animation:winpulse .8s ease 2; }
-  @keyframes winpulse { 50% { transform:scale(1.05); filter:drop-shadow(0 0 28px #ffd43b); } }
+  @keyframes winpulse { 50% { scale:1.05; filter:drop-shadow(0 0 28px #ffd43b); } }
   .bulb { animation:bulb 1.1s steps(1) infinite; filter:drop-shadow(0 0 2.5px #ffd43b); }
   .bulb.b2 { animation-delay:.55s; }
   @keyframes bulb { 50% { opacity:.2; } }
@@ -341,16 +345,6 @@
   .hbar b { display:block; height:100%; border-radius:99px; background:linear-gradient(90deg,#fff6c9,#fff); box-shadow:0 0 8px #fff; transition:width .8s cubic-bezier(.2,.8,.2,1); }
   .rung .rp { display:block; font-size:10px; opacity:.9; font-weight:800; }
 
-  /* заставка с пиксельным 3D-призраком */
-  .splash { position:fixed; inset:0; z-index:200; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:#fff; text-align:center; cursor:pointer; transition:opacity .55s ease, visibility .55s;
-    background:radial-gradient(70% 50% at 50% 38%, #3a1c8f 0%, #1b0f4d 55%, #0b0626 100%); }
-  .splash[hidden] { display:none; }
-  .splash.out { opacity:0; visibility:hidden; }
-  .splash canvas { width:230px; height:270px; filter:drop-shadow(0 0 18px rgba(160,120,255,.9)) drop-shadow(0 0 40px rgba(255,43,214,.45)); }
-  .splash h1 { margin:6px 0 0; font-size:34px; font-weight:900; letter-spacing:.5px; text-shadow:0 0 18px #a07bff, 0 0 36px #ff2bd6; }
-  .splash p { margin:0; font-weight:700; opacity:.85; }
-  .splash .tap { margin-top:14px; font-size:12px; font-weight:800; opacity:.7; animation:tapblink 1.6s ease-in-out infinite; }
-  @keyframes tapblink { 50% { opacity:.25; } }
   .ghostbtn canvas { width:52px; height:62px; display:block; filter:drop-shadow(0 0 7px rgba(190,160,255,.9)); }
 
   @media (prefers-reduced-motion:reduce) {
@@ -368,7 +362,7 @@
 </symbol></svg>
 <header class="hero">
   <button class="ghostbtn" id="ghostBtn" aria-label="Привет от призрака"></button>
-  <div><h1>Ghost Shop</h1><p id="heroSub">Жидкости и расходники</p><p class="hours" id="heroHours" hidden></p><p class="lvlpill" id="heroLvl" hidden></p></div>
+  <div><h1>Ghost Shop</h1><p id="heroSub">Жидкости и расходники</p><button class="citypill" id="heroCity" data-pickcity hidden></button><p class="hours" id="heroHours" hidden></p><p class="lvlpill" id="heroLvl" hidden></p></div>
   <button class="themebtn" data-theme-toggle aria-label="Сменить тему">🌙</button>
 </header>
 <div id="reviewPlate"></div>
@@ -383,17 +377,22 @@
 <section id="wheelView" hidden></section>
 <section id="reviewsView" hidden></section>
 <section id="adminView" hidden></section>
-<div class="splash" id="splash"><canvas id="splashGhost" aria-hidden="true"></canvas><h1>Ghost Shop</h1><p>Жидкости и расходники</p><span class="tap">Нажмите, чтобы войти</span></div>
+<div class="age" id="cityAsk" hidden>
+  <div class="ghostslot" data-mood="happy"></div>
+  <h2>Ваш город?</h2>
+  <p>Выберите город. Поменять его можно в профиле.</p>
+  <div class="cities"><button data-setcity="Минск">Минск</button><button data-setcity="Молодечно">Молодечно</button></div>
+</div>
 <div class="age" id="age" hidden>
   <div class="ghostslot" data-mood="happy"></div>
   <h2>Вам есть 18 лет?</h2>
-  <p>Товары содержат никотин и продаются только совершеннолетним.</p>
+  <p>Товары с никотином, только для взрослых.</p>
   <button id="ageYes">Да, мне есть 18</button>
 </div>
 <div class="age" id="done" hidden>
   <div class="ghostslot" data-mood="party"></div>
   <h2>Заказ принят!</h2>
-  <p>Мы скоро свяжемся с вами по телефону.</p>
+  <p>Скоро позвоним вам.</p>
   <button id="doneBtn">Вернуться в каталог</button>
 </div>
 <div class="age" id="wheelRes" hidden>
@@ -432,7 +431,8 @@ if (tg) {
 const cart = {};
 const loadJSON = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 const saveJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
-const form = Object.assign({ first: "", last: "", phone: "", addr: "" }, loadJSON("gs_profile"));   // профиль покупателя
+const CITIES = ["Минск", "Молодечно"];
+const form = Object.assign({ first: "", last: "", phone: "", addr: "", city: "" }, loadJSON("gs_profile"));   // профиль покупателя
 const favs = new Set(loadJSON("gs_favs") || []);                                                     // избранное
 const esc = v => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");            // id -> количество
 let activeCat = "Все";
@@ -457,11 +457,14 @@ function fmtPhone(v) {
   if (d.length > 7) out += "-" + d.slice(7, 9);
   return out;
 }
+const cityChips = () => `<div class="citysel">Город<div>${CITIES.map(c =>
+  `<button type="button" class="chip${form.city === c ? " on" : ""}" data-setcity="${c}">${c}</button>`).join("")}</div></div>`;
 const fieldsHTML = () => `
+  ${cityChips()}
   <label>Имя<input data-f="first" autocomplete="given-name" placeholder="Например, Иван" value="${esc(form.first)}"></label>
   <label>Фамилия<input data-f="last" autocomplete="family-name" placeholder="Например, Иванов" value="${esc(form.last)}"></label>
   <label>Телефон<input data-f="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+375 (29) 123-45-67" value="${esc(form.phone)}"></label>
-  <label>Адрес (метро)<input data-f="addr" autocomplete="street-address" placeholder="Улица, дом или станция метро" value="${esc(form.addr)}"></label>`;
+  <label>Адрес<input data-f="addr" autocomplete="street-address" placeholder="${form.city === "Минск" ? "Улица и дом или метро" : "Улица и дом"}" value="${esc(form.addr)}"></label>`;
 
 function totals() {
   let count = 0, sum = 0;
@@ -528,7 +531,7 @@ function renderProfile() {
   $("profileView").hidden = view !== "profile";
   if (view !== "profile") return;
   $("profileView").innerHTML = levelCardHTML() + `<div class="form"><h2>Мой профиль</h2>${fieldsHTML()}
-    <p class="note">Данные сохраняются на этом устройстве и подставляются при оформлении заказа.</p></div>` +
+    <p class="note">Сохраняются на телефоне и подставляются в заказ.</p></div>` +
     scheduleCardHTML() +
     refCardHTML() +
     (isAdmin ? `<button class="add admin-btn" data-view="admin">⚙️ Управление магазином</button>` : "");
@@ -567,7 +570,8 @@ function renderCheckout() {
   }
 }
 
-function renderAll() { renderHours(); renderLevelPill(); renderTabs(); renderCats(); renderGrid(); renderPromos(); renderWheel(); renderCart(); renderReviews(); renderPlate(); renderProfile(); renderAdmin(); renderCheckout(); }
+function renderCity() { const b = $("heroCity"); if (!b) return; b.hidden = !form.city; b.textContent = "📍 " + form.city; }
+function renderAll() { renderCity(); renderHours(); renderLevelPill(); renderTabs(); renderCats(); renderGrid(); renderPromos(); renderWheel(); renderCart(); renderReviews(); renderPlate(); renderProfile(); renderAdmin(); renderCheckout(); }
 function setView(v) {
   view = v; enterNext = true;
   document.body.classList.add("vin"); clearTimeout(vinT); vinT = setTimeout(() => document.body.classList.remove("vin"), 1300);
@@ -578,19 +582,20 @@ function setView(v) {
 }
 
 function checkout() {
+  if (!CITIES.includes(form.city)) { $("cityAsk").hidden = false; return; }
   const missing = ["first", "last", "phone", "addr"].filter(k =>
     k === "phone" ? form.phone.replace(/\D/g, "").length !== 12 : !form[k].trim());
   if (missing.length) {
     missing.forEach(k => document.querySelector(`[data-f="${k}"]`).classList.add("bad"));
     document.querySelector(`[data-f="${missing[0]}"]`).scrollIntoView({ block: "center", behavior: "smooth" });
-    const msg = "Заполните имя, фамилию, телефон (+375) и адрес (метро)";
+    const msg = "Заполните имя, фамилию, телефон (+375) и адрес";
     if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("error");
     if (inTelegram && tg.showAlert) tg.showAlert(msg); else alert(msg);
     return;
   }
   const items = PRODUCTS.filter(p => cart[p.id]).map(p => ({ id: p.id, name: p.name, qty: cart[p.id], price: p.price, cat: p.cat }));
   const order = {
-    customer: { first_name: form.first.trim(), last_name: form.last.trim(), phone: form.phone, address: form.addr.trim() },
+    customer: { first_name: form.first.trim(), last_name: form.last.trim(), phone: form.phone, city: form.city, address: form.city + ", " + form.addr.trim() },
     payment: "cash",
     items, total: totals().sum, currency: CURRENCY, coupon: (activeCoupon() || {}).id || null
   };
@@ -612,7 +617,7 @@ async function sendOrder(order) {
     });
     const j = await r.json();
     if (!r.ok || !j.ok) {
-      if (j.error === "coupon_promo") { selCoupon = null; notify("Сейчас идёт акция, купоны вместе с акциями не работают. Оформите заказ без купона."); loadPromos(); renderAll(); return; }
+      if (j.error === "coupon_promo") { selCoupon = null; notify("Во время акции купоны не работают. Оформите заказ без купона."); loadPromos(); renderAll(); return; }
       if (j.error === "bad_coupon") { selCoupon = null; notify("Этот купон уже использован или недоступен."); loadCatalog(); return; }
       if (j.error === "out_of_stock") { notify(`«${j.name}»: осталось ${j.left} шт. Обновите корзину.`); loadCatalog(); return; }
       throw new Error(j.error || r.status);
@@ -635,6 +640,14 @@ async function sendOrder(order) {
 function mainAction() { view === "cart" ? checkout() : setView("cart"); }
 
 document.addEventListener("click", e => {
+  const sc = e.target.closest("[data-setcity]");
+  if (sc) {
+    form.city = sc.dataset.setcity; saveJSON("gs_profile", form);
+    $("cityAsk").hidden = true;
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+    renderAll(); return;
+  }
+  if (e.target.closest("[data-pickcity]")) { $("cityAsk").hidden = false; return; }
   const l = e.target.closest("[data-like]");
   if (l) {
     const id = +l.dataset.like;
@@ -672,6 +685,8 @@ document.addEventListener("input", e => {
 $("barBtn").addEventListener("click", mainAction);
 if (inTelegram) tg.MainButton.onClick(mainAction);
 
+// Выбор города (запоминается на устройстве, меняется в профиле)
+if (!CITIES.includes(form.city)) $("cityAsk").hidden = false;
 // Подтверждение возраста (запоминается на устройстве)
 try { if (localStorage.getItem("age18") !== "1") $("age").hidden = false; } catch (e) { $("age").hidden = false; }
 $("doneBtn").addEventListener("click", () => { $("done").hidden = true; setView("catalog"); });
@@ -835,7 +850,7 @@ function refCardHTML() {
       <div class="gifts">${opts || `<span class="note">Сейчас жидкости нет в наличии, загляните позже.</span>`}</div>`;
   }
   return `<div class="form refcard"><h2>Приглашайте друзей 🎁</h2>
-    <p class="note">Когда ${refInfo.goal} друзей по вашей ссылке купят жидкость, вы получите любую жидкость в подарок.</p>
+    <p class="note">Приведите ${refInfo.goal} друзей, которые купят жидкость, и получите любую жидкость в подарок.</p>
     <div class="track"><div class="dots">${dots}</div><b>${refInfo.progress} из ${refInfo.goal}</b></div>
     ${gift}
     ${refInfo.link ? `<button class="add" data-share>Пригласить друга</button><button class="add alt" data-copy>Скопировать ссылку</button>` : ""}
@@ -877,7 +892,7 @@ async function setOrder(id, status) {
 
 async function claimGift(id) {
   const miss = ["first", "last", "addr"].some(k => !form[k].trim()) || form.phone.replace(/\D/g, "").length !== 12;
-  if (miss) { notify("Сначала заполните профиль выше: имя, фамилию, телефон и адрес, чтобы мы знали, куда доставить подарок."); return; }
+  if (miss) { notify("Сначала заполните профиль выше, чтобы мы знали, куда везти подарок."); return; }
   const p = PRODUCTS.find(x => x.id === id); if (!p) return;
   const q = `Выбрать в подарок «${p.name}»?`;
   const ok = (tg && tg.showConfirm) ? await new Promise(res => tg.showConfirm(q, res)) : confirm(q);
@@ -1162,7 +1177,7 @@ const payable = () => { const s = totals().sum, d = discountOf(s); return Math.r
 function totalHTML() {
   const sum = totals().sum, c = activeCoupon(), d = discountOf(sum), cut = d.level + d.coupon;
   const box = !coupons.length ? "" : promoBlocksCoupon()
-    ? `<div class="form couponbox nocoupon" style="margin-bottom:10px"><h2>Купон 🎟</h2><p class="note">🚫 Сейчас в магазине идёт акция, поэтому купон применить нельзя. Купоны не работают вместе с акциями. Скидка вашего уровня при этом действует.</p></div>`
+    ? `<div class="form couponbox nocoupon" style="margin-bottom:10px"><h2>Купон 🎟</h2><p class="note">🚫 Во время акции купоны не работают. Скидка уровня действует.</p></div>`
     : `<div class="form couponbox" style="margin-bottom:10px"><h2>Купон 🎟</h2><div class="gifts">
       <button class="chip ${!c ? "on" : ""}" data-coupon="">Без купона</button>
       ${coupons.map(k => `<button class="chip ${c && c.id === k.id ? "on" : ""}" data-coupon="${k.id}">−${k.pct}%</button>`).join("")}</div></div>`;
@@ -1203,9 +1218,9 @@ function renderWheel() {
   if (view !== "wheel" || spinning) return;
   const left = wheelLeft(), w = wheelPrizes(), lv = LEVEL, cd = lv ? lv.cd : 32;
   $("wheelView").innerHTML = `<div class="form" style="text-align:center"><h2>Колесо удачи 🎡</h2>
-      <p class="note">Крутите раз в ${cd} ч и выигрывайте купоны на скидку. Купон остаётся у вас, пока вы его не используете.</p>
-      <div class="rule">🚫 <b>Важно:</b> купон нельзя использовать вместе с акциями. Пока в магазине идёт любая акция, купоны не работают. Зато купон действует на любой товар, а скидка вашего уровня работает всегда и складывается и с купонами, и с акциями.</div>
-      ${lv ? `<p class="note">${esc(lv.icon)} ${lv.idx < 0 ? "Уровня пока нет: сделайте покупку, и колесо станет крутиться чаще" : `Ваш уровень: <b>${esc(lv.name)}</b>. Чем выше уровень, тем короче пауза между попытками`}.</p>` : ""}</div>
+      <p class="note">Крутите раз в ${cd} ч и выигрывайте скидки. Купон не сгорает.</p>
+      <div class="rule">🚫 <b>Важно:</b> купоны не работают во время акций. Скидка уровня работает всегда.</div>
+      ${lv ? `<p class="note">${esc(lv.icon)} ${lv.idx < 0 ? "Сделайте первую покупку, и колесо будет крутиться чаще" : `Ваш уровень: <b>${esc(lv.name)}</b>. Чем выше уровень, тем чаще можно крутить`}.</p>` : ""}</div>
     <div class="wheelbox" id="wheelBox">${POINTER_SVG}<div class="wheelrot" id="wheelRot" style="transform:rotate(${wheelRot}deg)">${wheelSVG()}</div></div>
     <button class="spinbtn" id="spinBtn" data-spin ${left > 0 || !inTelegram ? "disabled" : ""}>${spinLabel(left, inTelegram)}</button>
     <div class="legend"><span class="lg1">−${w.small.pct}% · шанс ${w.small.chance}%</span><span class="lg2">−${w.big.pct}% · шанс ${w.big.chance}%</span><span>👻 · без купона</span></div>
@@ -1220,7 +1235,7 @@ async function spin() {
   try {
     const { j } = await post({ action: "spin" });
     if (!j.ok) {
-      if (j.error === "cooldown") { wheelInfo = { at: Date.now() + j.msLeft, waiting: true }; notify("Попытка пока недоступна, дождитесь таймера."); }
+      if (j.error === "cooldown") { wheelInfo = { at: Date.now() + j.msLeft, waiting: true }; notify("Пока рано, дождитесь таймера."); }
       else notify("Не удалось крутить колесо: " + (j.error || "ошибка"));
       spinning = false; renderAll(); return;
     }
@@ -1254,7 +1269,7 @@ function reviewFormHTML(p, plate) {
   const d = reviewDraft[p.orderId] || (reviewDraft[p.orderId] = { rating: 0, text: "" });
   return `<div class="form rv${plate ? " rvplate" : ""}"><h2>${plate ? "Заказ подтверждён! Оцените покупку ⭐" : "Оцените заказ ⭐"}</h2><p class="note">${esc(p.items)}</p>
       <div class="stars">${[1, 2, 3, 4, 5].map(n => `<button class="star ${n <= d.rating ? "on" : ""}" data-star="${n}" data-oid="${esc(p.orderId)}" aria-label="${n}">★</button>`).join("")}</div>
-      <p class="note">Оценка: <b>${d.rating} из 5</b>. Нажмите на ту же звезду ещё раз, чтобы убавить.</p>
+      <p class="note">Оценка: <b>${d.rating} из 5</b></p>
       <textarea rows="3" data-rvtext="${esc(p.orderId)}" placeholder="Расскажите о вкусе и доставке (по желанию)">${esc(d.text)}</textarea>
       <div class="admrow"><button class="add" data-sendreview="${esc(p.orderId)}">Отправить отзыв</button>${plate ? `<button class="add alt" data-rvlater>Позже</button>` : ""}</div></div>`;
 }
@@ -1320,8 +1335,8 @@ function showWheelResult(pct) {
   $("wheelGhost").innerHTML = ghostSVG(pct ? "party" : "sleepy");
   $("wheelResT").textContent = pct ? `Скидка −${pct}%! 🎉` : "Призрак забрал приз 👻";
   $("wheelResP").textContent = pct
-    ? "Купон сохранён в «Мои купоны». Он действует на любой товар, но не вместе с акциями."
-    : `В этот раз купон не выпал. Следующая попытка через ${LEVEL ? LEVEL.cd : 32} ч.`;
+    ? "Купон лежит в «Мои купоны». Во время акций он не работает."
+    : `Не повезло. Следующая попытка через ${LEVEL ? LEVEL.cd : 32} ч.`;
   $("wheelRes").hidden = false;
   if (pct) confetti();
   else if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("warning");
@@ -1597,13 +1612,13 @@ function levelCardHTML() {
   const lv = LEVEL, nx = lv.next, u = buyUnit(), c = lv.idx < 0 ? ["#6f6a8f", "#3d3868"] : LV_COL[Math.min(lv.idx, 3)];
   const pct = !nx ? 100 : Math.max(lv.idx < 0 ? 0 : 4, Math.min(100, (lv.count - lv.from) / (nx.min - lv.from) * 100));
   const ladder = CFG.levels.map((l, i) => `<div class="rung ${i === lv.idx ? "on" : ""}"><span class="ri">${esc(l.icon)}</span>${esc(l.name)}<span class="rp">от ${l.min}</span><span class="rp">${l.disc ? "−" + l.disc + "%" : "без скидки"}</span><span class="rp">колесо −${l.cut} ч</span></div>`).join("");
-  const perks = lv.idx < 0 ? `Пока уровня нет: колесо крутится раз в ${lv.cd} ч.` : `Сейчас: колесо раз в ${lv.cd} ч (на ${lv.cut} ч короче)${lv.disc ? `, постоянная скидка −${lv.disc}% на все покупки` : ""}.`;
+  const perks = lv.idx < 0 ? `Колесо: раз в ${lv.cd} ч.` : `Колесо: раз в ${lv.cd} ч${lv.disc ? `, скидка −${lv.disc}% на всё` : ""}.`;
   return `<div class="form lvlcard" data-lv="${Math.max(0, lv.idx)}" style="--l1:${c[0]};--l2:${c[1]}">
     <div class="lvltop"><div class="lvlmedal">${esc(lv.icon)}</div><div style="flex:1;min-width:0"><h2>${lv.idx < 0 ? "Уровня пока нет" : "Уровень: " + esc(lv.name)}</h2><p class="note" style="margin:2px 0 0">Куплено: <b>${lv.count}</b> ${u}</p></div></div>
     <div class="lvlbar"><i style="width:${pct}%"></i></div>
     <p class="note">${nx ? `До уровня ${esc(nx.icon)} ${esc(nx.name)} осталось ${Math.max(0, nx.min - lv.count)} ${u}` : "У вас максимальный уровень 👑"}</p>
     <div class="ladder">${ladder}</div>
-    <p class="note">${perks}<br>Скидка уровня складывается с купонами и акциями. Считаются подтверждённые заказы.</p>
+    <p class="note">${perks}<br>Скидка уровня работает всегда.</p>
   </div>`;
 }
 
@@ -1743,10 +1758,10 @@ function drawGhost(cv, t, spin, grid) {
   }
 }
 const ghostCanvases = [];
-function mountPixelGhost(cv, grid) {
+function mountPixelGhost(cv, grid, still) {
   const dpr = Math.min(2, window.devicePixelRatio || 1), r = cv.getBoundingClientRect();
   cv.width = Math.round((r.width || cv.clientWidth || 52) * dpr); cv.height = Math.round((r.height || cv.clientHeight || 62) * dpr);
-  ghostCanvases.push({ cv, grid });
+  ghostCanvases.push({ cv, grid, still });
   drawGhost(cv, 0, false, grid);
 }
 (function ghostLoop() {
@@ -1755,21 +1770,12 @@ function mountPixelGhost(cv, grid) {
     const g = ghostCanvases[i];
     if (!g.cv.isConnected) { ghostCanvases.splice(i, 1); continue; }
     if (g.cv.offsetParent === null) continue;          // скрыт: не рисуем
-    drawGhost(g.cv, performance.now(), spin, g.grid);
+    drawGhost(g.cv, performance.now(), spin && !g.still, g.grid);
   }
   if (!document.hidden) requestAnimationFrame(ghostLoop); else setTimeout(ghostLoop, 500);
 })();
 // шапка: маленький призрак вместо плоской картинки
-(function () { const b = $("ghostBtn"); if (!b) return; b.innerHTML = '<canvas aria-hidden="true"></canvas>'; mountPixelGhost(b.firstChild, false); })();
-// заставка при входе
-(function () {
-  const sp = $("splash"); if (!sp) return;
-  const cv = $("splashGhost"); mountPixelGhost(cv, true);
-  let gone = false;
-  const hide = () => { if (gone) return; gone = true; sp.classList.add("out"); setTimeout(() => { sp.hidden = true; }, 600); };
-  sp.addEventListener("click", hide); setTimeout(hide, calm() ? 900 : 2600);
-})();
-
+(function () { const b = $("ghostBtn"); if (!b) return; b.innerHTML = '<canvas aria-hidden="true"></canvas>'; mountPixelGhost(b.firstChild, false, true); })();
 // волна при нажатии на кнопки
 document.addEventListener("pointerdown", e => {
   if (calm()) return;
