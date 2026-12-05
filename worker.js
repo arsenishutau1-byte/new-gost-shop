@@ -332,7 +332,8 @@ async function handleUpdate(request, env, upd, ctx) {
   if (request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== (await webhookSecret(env))) return new Response("forbidden", { status: 403 });
   // сообщение покупателя → отвечает ИИ-агент (в фоне, чтобы Telegram сразу получил ответ)
   if (upd.message) {
-    const job = agentHandle(env, upd.message).catch((e) => console.log("agent error", e && e.message));
+    const handler = upd.message.chat && upd.message.chat.type !== "private" ? staffHandle : agentHandle;
+    const job = handler(env, upd.message).catch((e) => console.log("agent error", e && e.message));
     if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
     return okResp();
   }
@@ -341,7 +342,9 @@ async function handleUpdate(request, env, upd, ctx) {
   const answer = (text, show_alert = false) => tgApi(env, "answerCallbackQuery", { callback_query_id: cq.id, text, show_alert }).catch(() => {});
   const mb = /^(hold|go|del):(\d{1,15})(?::(\d{1,12}))?$/.exec(cq.data || "");
   if (mb) {
-    if (String(cq.from && cq.from.id) !== String(env.ADMIN_ID)) { await answer("Только владелец магазина", true); return okResp(); }
+    const staff = env.STORE ? await jget(env, "staff") : null;
+    const inStaff = staff && cq.message && cq.message.chat && cq.message.chat.id === staff.id;
+    if (String(cq.from && cq.from.id) !== String(env.ADMIN_ID) && !inStaff) { await answer("Только владелец магазина", true); return okResp(); }
     if (env.STORE) await mirrorButton(env, cq, mb[1], Number(mb[2]), Number(mb[3] || 0));
     return okResp();
   }
@@ -678,16 +681,45 @@ function mirrorKb(uid, hold, botMsgId) {
   if (botMsgId) row.push({ text: "🗑 Удалить ответ", callback_data: `del:${uid}:${botMsgId}` });
   return { inline_keyboard: [row] };
 }
-// копия переписки владельцу: что написал покупатель и что ответил агент
+// ---- группа «диалоги»: у каждого покупателя своя тема ----
+// Владелец создаёт группу, включает «Темы», добавляет бота админом и пишет в группе /connect
+const tgJson = async (env, method, payload) => (await tgApi(env, method, payload)).json().catch(() => ({}));
+async function buyerTopic(env, staff, from, fresh) {
+  const topics = (await jget(env, "topics")) || {};
+  if (topics[from.id] && !fresh) return topics[from.id];
+  const name = clip(fullName(from) + (from.username ? " @" + from.username : ""), 120);
+  const r = await tgJson(env, "createForumTopic", { chat_id: staff.id, name });
+  if (!r.ok) return null;
+  const t = r.result.message_thread_id;
+  topics[from.id] = t;
+  await jput(env, "topics", topics);
+  await tgApi(env, "sendMessage", { chat_id: staff.id, message_thread_id: t, parse_mode: "HTML",
+    text: `🧾 Диалог с покупателем ${contactLink(from)} · ID ${from.id}\nПишите в эту тему — сообщение уйдёт покупателю от магазина.` }).catch(() => {});
+  return t;
+}
+async function staffSend(env, from, text, extra = {}) {
+  const staff = await jget(env, "staff");
+  if (staff && staff.id) {
+    let thread = staff.forum ? await buyerTopic(env, staff, from, false) : null;
+    const body = { chat_id: staff.id, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra };
+    let r = await tgJson(env, "sendMessage", thread ? { ...body, message_thread_id: thread } : body);
+    if (!r.ok && thread && /thread|topic/i.test(r.description || "")) { // тему удалили — создаём заново
+      thread = await buyerTopic(env, staff, from, true);
+      if (thread) r = await tgJson(env, "sendMessage", { ...body, message_thread_id: thread });
+    }
+    if (r.ok) return;
+  }
+  await sendTo(env, env.ADMIN_ID, text, { ...extra, disable_notification: true, disable_web_page_preview: true }).catch(() => {});
+}
+// копия переписки: что написал покупатель и что ответил агент
 async function mirrorToOwner(env, from, userText, botText, botMsgId, hold) {
   if (String(from.id) === String(env.ADMIN_ID)) return;
-  await sendTo(env, env.ADMIN_ID,
-    `💬 <b>${esc(fullName(from))}</b> (${contactLink(from)}) · ID ${from.id}\n\n` +
-    (userText ? `👤 ${esc(clip(userText, 1500))}\n\n` : "") +
-    (botText ? `🤖 ${esc(clip(botText, 2000))}\n\n` : "") +
-    (hold ? "✋ Агент на паузе в этом диалоге — отвечаете вы.\n" : "") +
-    "↩️ Ответьте на это сообщение (Reply) — текст уйдёт покупателю от магазина.",
-    { reply_markup: mirrorKb(from.id, hold, botMsgId), disable_web_page_preview: true }).catch(() => {});
+  await staffSend(env, from,
+    `💬 ${esc(fullName(from))} · ID ${from.id}\n` +
+    (userText ? `👤 ${esc(clip(userText, 1500))}\n` : "") +
+    (botText ? `🤖 ${esc(clip(botText, 2000))}\n` : "") +
+    (hold ? "✋ Агент на паузе — отвечаете вы." : ""),
+    { reply_markup: mirrorKb(from.id, hold, botMsgId) });
 }
 async function sendPlain(env, chatId, text, extra = {}) {
   const r = await tgApi(env, "sendMessage", { chat_id: chatId, text: clip(text, 4000), ...extra });
@@ -717,23 +749,61 @@ async function agentOutreach(env, user, o) {
   await mirrorToOwner(env, user, "", "Написал покупателю после заказа:\n" + text, msgId, !!mem.hold);
   return true;
 }
-// владелец ответил (Reply) на копию диалога или на заказ — пересылаем покупателю
-async function ownerReply(env, msg, text) {
-  const src = msg.reply_to_message && (msg.reply_to_message.text || msg.reply_to_message.caption || "");
-  const m = /\bID (\d{3,15})\b/.exec(src || "");
-  if (!m) return false;
-  const uid = Number(m[1]);
+// сообщение от продавца покупателю; подтверждаем реакцией 👍, чтобы не засорять чат
+async function relayToBuyer(env, uid, text, msg) {
   const msgId = await sendPlain(env, uid, text);
-  if (!msgId) { await sendTo(env, env.ADMIN_ID, "Не удалось отправить: покупатель мог заблокировать бота."); return true; }
+  if (!msgId) {
+    await tgApi(env, "sendMessage", { chat_id: msg.chat.id, message_thread_id: msg.message_thread_id, text: "Не удалось отправить: покупатель мог заблокировать бота." }).catch(() => {});
+    return;
+  }
   const mem = await loadMem(env, uid);
   pushMsg(mem, "assistant", text);
   mem.lastBot = msgId;
   await saveMem(env, uid, mem);
-  await tgApi(env, "sendMessage", {
-    chat_id: env.ADMIN_ID, text: "✅ Отправлено покупателю от магазина." + (mem.hold ? "" : " Агент продолжит диалог; чтобы отвечать самому — нажмите «✋ Перехватить»."),
-    reply_markup: mirrorKb(uid, !!mem.hold, msgId),
-  }).catch(() => {});
+  const r = await tgJson(env, "setMessageReaction", { chat_id: msg.chat.id, message_id: msg.message_id, reaction: [{ type: "emoji", emoji: "👍" }] });
+  if (!r.ok) await tgApi(env, "sendMessage", { chat_id: msg.chat.id, message_thread_id: msg.message_thread_id, text: "✅ Отправлено покупателю" }).catch(() => {});
+}
+const idFromReply = (msg) => {
+  const src = msg.reply_to_message && (msg.reply_to_message.text || msg.reply_to_message.caption || "");
+  const m = /\bID (\d{3,15})\b/.exec(src || "");
+  return m ? Number(m[1]) : null;
+};
+// владелец ответил (Reply) в личке на копию диалога или на заказ — пересылаем покупателю
+async function ownerReply(env, msg, text) {
+  const uid = idFromReply(msg);
+  if (!uid) return false;
+  await relayToBuyer(env, uid, text, msg);
   return true;
+}
+// сообщения в группе «диалоги»
+async function staffHandle(env, msg) {
+  const chat = msg.chat || {}, from = msg.from || {};
+  const text = typeof msg.text === "string" ? msg.text.trim() : "";
+  const isOwner = String(from.id) === String(env.ADMIN_ID);
+  const note = (t) => tgApi(env, "sendMessage", { chat_id: chat.id, message_thread_id: msg.message_thread_id, text: t }).catch(() => {});
+  if (/^\/connect\b/.test(text)) {
+    if (!isOwner) return;
+    await jput(env, "staff", { id: chat.id, forum: !!chat.is_forum });
+    await note(chat.is_forum
+      ? "✅ Группа подключена. У каждого покупателя будет своя тема: там видно, что он пишет и что отвечает агент. Пишите в тему — сообщение уйдёт покупателю от магазина."
+      : "✅ Группа подключена. Совет: включите «Темы» в настройках группы и снова отправьте /connect — тогда у каждого покупателя будет своя тема. Пока копии будут приходить сюда; чтобы ответить покупателю, сделайте Reply на копию.");
+    return;
+  }
+  if (/^\/disconnect\b/.test(text)) {
+    if (!isOwner) return;
+    await env.STORE.delete("staff");
+    await note("Группа отключена: копии диалогов снова будут приходить в личный чат с ботом (без звука).");
+    return;
+  }
+  const staff = await jget(env, "staff");
+  if (!staff || staff.id !== chat.id || !text || from.is_bot || text.startsWith("/")) return;
+  let uid = idFromReply(msg);
+  if (!uid && msg.is_topic_message && msg.message_thread_id) {
+    const topics = (await jget(env, "topics")) || {};
+    const k = Object.keys(topics).find((x) => topics[x] === msg.message_thread_id);
+    if (k) uid = Number(k);
+  }
+  if (uid) await relayToBuyer(env, uid, clip(text, 3500), msg);
 }
 // кнопки под копией диалога: перехватить / вернуть агенту / удалить ответ
 async function mirrorButton(env, cq, act, uid, botMsgId) {
@@ -752,7 +822,7 @@ async function mirrorButton(env, cq, act, uid, botMsgId) {
   }
   mem.hold = act === "hold";
   await saveMem(env, uid, mem);
-  await answer(mem.hold ? "Агент молчит в этом диалоге. Отвечайте реплаем на копии." : "Агент снова отвечает покупателю");
+  await answer(mem.hold ? "Агент молчит в этом диалоге — отвечаете вы" : "Агент снова отвечает покупателю");
   if (cq.message) {
     const row = ((cq.message.reply_markup && cq.message.reply_markup.inline_keyboard) || [[]])[0] || [];
     const del = row.find((b) => /^del:/.test(b.callback_data || ""));
