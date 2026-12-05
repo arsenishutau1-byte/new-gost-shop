@@ -549,7 +549,7 @@ function agentSystem(env, ctxData) {
 Сейчас ${now.date} (${WD_RU[now.dow]}), ${now.time} по времени магазина. Для расчёта: завтра — ${shopNow(env, Date.now() + 86400000).date} (${WD_RU[(now.dow + 1) % 7]}), послезавтра — ${shopNow(env, Date.now() + 2 * 86400000).date} (${WD_RU[(now.dow + 2) % 7]}).
 
 КАК ОБЩАТЬСЯ
-- Пиши по-русски, коротко и по-дружески, как живой продавец в мессенджере.
+- Пиши по-русски, грамотно, коротко и по-дружески, как живой продавец в мессенджере. Обращайся к покупателю на «вы».
 - Оформляй красиво и читаемо для Telegram:
   • разбивай ответ на короткие абзацы, между абзацами — пустая строка;
   • перечисления (товары, варианты времени, график) — каждый пункт с новой строки, начиная с «• »;
@@ -575,7 +575,7 @@ function agentSystem(env, ctxData) {
 3. Время встречи должно попадать в график работы и быть не в прошлом. «Через час», «вечером», «завтра в 6» переводи в точные дату и время; если неясно — уточни.
 4. Про возраст не спрашивай. Но если покупатель сам даёт понять, что ему нет 18 (называет возраст, пишет, что школьник), — вежливо откажи и заказ не оформляй.
 5. Перед оформлением коротко повтори заказ: товары, город, место, время и примерную сумму. Спроси, оформлять ли. Вызывай create_order только после явного согласия.
-6. Итоговую сумму к оплате бери из ответа create_order: туда уже входят акции и скидка уровня. Скажи, что продавец подтвердит встречу.
+6. Итоговую сумму к оплате бери из ответа create_order: туда уже входят акции и скидка уровня. Скажи, что продавец подтвердит встречу. Не обещай написать «в личку» — вся переписка идёт здесь.
 7. Если create_order вернул ошибку — объясни покупателю простыми словами и предложи вариант.
 - Купоны применяются только в мини-приложении магазина (кнопка «Открыть магазин»). Сам скидки не придумывай и не обещай.
 
@@ -634,8 +634,10 @@ function parseCfReply(res, step) {
 async function agentLoopCf(env, system, history, text, runTool) {
   const msgs = [{ role: "system", content: system }, ...history, { role: "user", content: text }];
   for (let step = 0; step < 5; step++) {
-    const res = await env.AI.run(env.CF_AI_MODEL || CF_AI_MODEL_DEFAULT, { messages: msgs, tools: CF_TOOLS, max_tokens: 1200, temperature: 0.3 });
-    const { content, calls } = parseCfReply(res, step);
+    // без «размышлений»: модель отвечает сразу, быстрее и в ~10 раз экономнее по бесплатному лимиту
+    const ask = (max) => env.AI.run(env.CF_AI_MODEL || CF_AI_MODEL_DEFAULT, { messages: msgs, tools: CF_TOOLS, max_tokens: max, temperature: 0.3, chat_template_kwargs: { enable_thinking: false } });
+    let { content, calls } = parseCfReply(await ask(900), step);
+    if (!content && !calls.length) ({ content, calls } = parseCfReply(await ask(1800), step)); // пустой ответ — одна повторная попытка
     if (!calls.length) return content;
     msgs.push({ role: "assistant", content: content || "", tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args) } })) });
     for (const c of calls) msgs.push({ role: "tool", tool_call_id: c.id, name: c.name, content: JSON.stringify(await runTool(c.name, c.args)) });
@@ -971,7 +973,14 @@ async function agentHandle(env, msg) {
     await saveMem(env, from.id, mem);
     return;
   }
-  answer = String(answer || "").trim() || "Готово 👻";
+  answer = String(answer || "").trim();
+  if (!answer) {
+    await say("Секунду, уточню у продавца 🙏 Он скоро ответит вам.");
+    await sendTo(env, env.ADMIN_ID, `⚠️ ИИ-агент не смог сформулировать ответ.\nСообщение от ${contactLink(from)} · ID ${from.id}:\n${esc(text)}\n\n↩️ Ответьте на это сообщение — текст уйдёт покупателю.`).catch(() => {});
+    pushMsg(mem, "user", text);
+    await saveMem(env, from.id, mem);
+    return;
+  }
   const botMsgId = await sendRich(env, chat.id, fmtReply(answer));
   answer = answer.replace(/\*\*/g, "");
 
