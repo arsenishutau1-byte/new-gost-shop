@@ -392,13 +392,16 @@ async function userExtras(env, uid, lv) {
 
 // =====================================================================
 // ИИ-агент: отвечает покупателям в чате бота, сам оформляет заказы
-// Настройки Worker (Settings → Variables and Secrets):
-//   ANTHROPIC_API_KEY (Secret) — ключ с console.anthropic.com
-//   (необязательно) AI_MODEL — модель Claude, по умолчанию claude-haiku-5-5
+// Чем думает агент (выбирается само):
+//   1) бесплатно — Workers AI: Settings → Bindings → Add → Workers AI, имя переменной AI
+//      (необязательно) CF_AI_MODEL — модель, по умолчанию @cf/zai-org/glm-4.7-flash
+//   2) если задан секрет ANTHROPIC_API_KEY — Claude (умнее, платно)
+//      (необязательно) AI_MODEL — модель Claude, по умолчанию claude-haiku-5-5
 // После обновления кода нажмите в админке «Кнопки в Telegram → Включить заново»,
 // чтобы бот начал получать сообщения покупателей.
 // =====================================================================
 const AI_MODEL_DEFAULT = "claude-haiku-5-5";
+const CF_AI_MODEL_DEFAULT = "@cf/zai-org/glm-4.7-flash";
 const AI_CURRENCY = "BYN";
 const CHAT_KEEP = 24;           // сколько последних сообщений помнит агент
 const CHAT_TTL = 3 * 86400;     // переписка хранится 3 дня
@@ -531,6 +534,53 @@ async function callClaude(env, system, messages) {
   return j;
 }
 
+// Workers AI (бесплатный дневной лимит Cloudflare): формат сообщений как у OpenAI
+const CF_TOOLS = AGENT_TOOLS.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } }));
+function parseCfReply(res, step) {
+  let content = "", calls = [];
+  if (res && Array.isArray(res.choices)) {
+    const m = (res.choices[0] && res.choices[0].message) || {};
+    content = m.content || "";
+    calls = (m.tool_calls || []).map((c, i) => ({ id: c.id || `call_${step}_${i}`, name: c.function && c.function.name, args: c.function && c.function.arguments }));
+  } else if (res) {
+    content = typeof res.response === "string" ? res.response : "";
+    calls = (res.tool_calls || []).map((c, i) => ({ id: c.id || `call_${step}_${i}`, name: c.name || (c.function && c.function.name), args: c.arguments !== undefined ? c.arguments : c.function && c.function.arguments }));
+  }
+  calls = calls.filter((c) => c.name).map((c) => {
+    let a = c.args;
+    if (typeof a === "string") { try { a = JSON.parse(a); } catch { a = {}; } }
+    return { ...c, args: a && typeof a === "object" ? a : {} };
+  });
+  content = String(content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  return { content, calls };
+}
+async function agentLoopCf(env, system, history, text, runTool) {
+  const msgs = [{ role: "system", content: system }, ...history, { role: "user", content: text }];
+  for (let step = 0; step < 5; step++) {
+    const res = await env.AI.run(env.CF_AI_MODEL || CF_AI_MODEL_DEFAULT, { messages: msgs, tools: CF_TOOLS, max_tokens: 1200, temperature: 0.3 });
+    const { content, calls } = parseCfReply(res, step);
+    if (!calls.length) return content;
+    msgs.push({ role: "assistant", content: content || "", tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args) } })) });
+    for (const c of calls) msgs.push({ role: "tool", tool_call_id: c.id, name: c.name, content: JSON.stringify(await runTool(c.name, c.args)) });
+  }
+  return "";
+}
+async function agentLoopClaude(env, system, history, text, runTool) {
+  const msgs = [...history, { role: "user", content: text }];
+  for (let step = 0; step < 5; step++) {
+    const res = await callClaude(env, system, msgs);
+    const content = res.content || [];
+    msgs.push({ role: "assistant", content });
+    const uses = content.filter((b) => b.type === "tool_use");
+    const said = content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+    if (res.stop_reason !== "tool_use" || !uses.length) return said;
+    const results = [];
+    for (const u of uses) results.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify(await runTool(u.name, u.input || {})) });
+    msgs.push({ role: "user", content: results });
+  }
+  return "";
+}
+
 async function runAgentTool(env, name, input, from, products, lastText) {
   if (name === "notify_owner") {
     const head = input.kind === "complaint" ? "⚠️ <b>Жалоба покупателя</b>" : "❓ <b>Вопрос, на который агент не ответил</b>";
@@ -583,9 +633,9 @@ async function agentHandle(env, msg) {
   if (!text) { await say("Пока я понимаю только текст 🙂 Напишите, пожалуйста, словами."); return; }
   text = clip(text, 1500);
 
-  if (!env.ANTHROPIC_API_KEY || !env.STORE) {
+  if ((!env.ANTHROPIC_API_KEY && !env.AI) || !env.STORE) {
     await say("Спасибо за сообщение! Продавец скоро ответит вам 👻");
-    await sendTo(env, env.ADMIN_ID, `💬 Сообщение от ${contactLink(from)} (агент выключен: нет ключа ANTHROPIC_API_KEY):\n${esc(text)}`).catch(() => {});
+    await sendTo(env, env.ADMIN_ID, `💬 Сообщение от ${contactLink(from)} (агент выключен: нет привязки Workers AI «AI» и ключа ANTHROPIC_API_KEY):\n${esc(text)}`).catch(() => {});
     return;
   }
 
@@ -607,32 +657,22 @@ async function agentHandle(env, msg) {
   const level = levelInfo(cfg, lvCount(cfg, (bs || {})[from.id]));
   const system = agentSystem(env, { now, products: products || [], schedule, promos, level, from });
 
-  const msgs = [...mem.m, { role: "user", content: text }];
+  const runTool = async (name, input) => {
+    try { return await runAgentTool(env, name, input, from, products, text); }
+    catch (e) { return { ok: false, error: "Ошибка: " + (e && e.message) }; }
+  };
   let answer = "";
   try {
-    for (let step = 0; step < 5; step++) {
-      const res = await callClaude(env, system, msgs);
-      const content = res.content || [];
-      msgs.push({ role: "assistant", content });
-      const uses = content.filter((b) => b.type === "tool_use");
-      const said = content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
-      if (res.stop_reason !== "tool_use" || !uses.length) { answer = said; break; }
-      const results = [];
-      for (const u of uses) {
-        let out;
-        try { out = await runAgentTool(env, u.name, u.input || {}, from, products, text); }
-        catch (e) { out = { ok: false, error: "Ошибка: " + (e && e.message) }; }
-        results.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify(out) });
-      }
-      msgs.push({ role: "user", content: results });
-    }
+    answer = env.ANTHROPIC_API_KEY
+      ? await agentLoopClaude(env, system, mem.m, text, runTool)
+      : await agentLoopCf(env, system, mem.m, text, runTool);
   } catch (e) {
-    console.log("claude error", e && e.message);
+    console.log("ai error", e && e.message);
     await say("Секунду, у меня заминка 🙏 Продавец скоро ответит вам лично.");
     await sendTo(env, env.ADMIN_ID, `⚠️ ИИ-агент не смог ответить (${esc(clip(e && e.message, 200))}).\nСообщение от ${contactLink(from)}:\n${esc(text)}`).catch(() => {});
     return;
   }
-  answer = answer.replace(/\*\*/g, "").trim() || "Готово 👻";
+  answer = answer.replace(/\*\*/g, "").replace(/^#+\s*/gm, "").trim() || "Готово 👻";
   await say(answer);
 
   // в памяти храним только текст переписки, пары «покупатель — агент»
