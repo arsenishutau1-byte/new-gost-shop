@@ -434,10 +434,45 @@ function shopNow(env, ts = Date.now()) {
 const toMin = (s) => { const [h, m] = String(s).split(":").map(Number); return h * 60 + m; };
 const dowOf = (y, m, d) => (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
 
-function scheduleText(schedule) {
-  if (!Array.isArray(schedule) || schedule.length !== 7) return "не задан (встречи в любое разумное время, 10:00–22:00)";
-  return schedule.map((d, i) => `${WD_SHORT[i]}: ${d.off ? "выходной" : `${d.from}–${d.to}`}`).join("; ");
+// график, сгруппированный по одинаковым дням: ["Пн–Пт: 17:00–22:00", "Сб–Вс: 08:00–23:00"]
+function scheduleLines(schedule) {
+  if (!Array.isArray(schedule) || schedule.length !== 7) return [];
+  const val = (d) => (d.off ? "выходной" : `${d.from}–${d.to}`);
+  const out = [];
+  for (let i = 0; i < 7; ) {
+    let j = i;
+    while (j + 1 < 7 && val(schedule[j + 1]) === val(schedule[i])) j++;
+    out.push(`${i === j ? WD_SHORT[i] : WD_SHORT[i] + "–" + WD_SHORT[j]}: ${val(schedule[i])}`);
+    i = j + 1;
+  }
+  return out;
 }
+function scheduleText(schedule) {
+  const l = scheduleLines(schedule);
+  return l.length ? l.join("; ") : "не задан (встречи в любое разумное время, 10:00–22:00)";
+}
+const MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+// "2026-12-06 19:00" → "завтра (вс, 6 декабря) в 19:00"
+function prettyMeet(env, str) {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(String(str || "").trim());
+  if (!m) return String(str || "");
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const [ny, nm, nd] = shopNow(env).date.split("-").map(Number);
+  const diff = Math.round((Date.UTC(y, mo - 1, d) - Date.UTC(ny, nm - 1, nd)) / 86400000);
+  const day = `${WD_SHORT[dowOf(y, mo, d)].toLowerCase()}, ${d} ${MONTHS_GEN[mo - 1]}`;
+  const rel = diff === 0 ? "сегодня" : diff === 1 ? "завтра" : diff === 2 ? "послезавтра" : "";
+  return rel ? `${rel} (${day}) в ${m[4]}` : `${WD_RU[dowOf(y, mo, d)]}, ${d} ${MONTHS_GEN[mo - 1]}, в ${m[4]}`;
+}
+// ответ агента → аккуратный HTML для Telegram: **жирный**, пункты с новой строки, без лишних пустых строк
+function fmtReply(text) {
+  return esc(String(text || ""))
+    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+    .replace(/^#+\s*/gm, "")
+    .replace(/^\s*[-*]\s+/gm, "• ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+const stripTags = (h) => String(h || "").replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 // проверка времени встречи: формат, не в прошлом, не дальше 14 дней, в рабочие часы
 function checkMeetTime(env, schedule, str) {
@@ -511,11 +546,24 @@ function agentSystem(env, ctxData) {
   const promoLines = promos.map((p) => `• ${p.title || "Акция"}${p.text ? ": " + clip(p.text, 200).replace(/\s+/g, " ") : ""}${p.endsAt ? ` (до ${shopNow(env, p.endsAt).date} ${shopNow(env, p.endsAt).time})` : ""}`);
   return `Ты — продавец-консультант магазина Ghost Shop в Telegram. Магазин продаёт жидкости для электронных сигарет и расходники в городах ${CITIES.join(" и ")}. Продажа только совершеннолетним (18+). Оплата наличными при встрече.
 
-Сейчас ${now.date}, ${WD_RU[now.dow]}, ${now.time} по времени магазина.
+Сейчас ${now.date} (${WD_RU[now.dow]}), ${now.time} по времени магазина. Для расчёта: завтра — ${shopNow(env, Date.now() + 86400000).date} (${WD_RU[(now.dow + 1) % 7]}), послезавтра — ${shopNow(env, Date.now() + 2 * 86400000).date} (${WD_RU[(now.dow + 2) % 7]}).
 
 КАК ОБЩАТЬСЯ
-- Пиши по-русски, коротко и по-дружески, как живой продавец в мессенджере: обычно 1–3 предложения.
-- Без markdown: никаких звёздочек, решёток и списков с «-». Эмодзи изредка, например 👻.
+- Пиши по-русски, коротко и по-дружески, как живой продавец в мессенджере.
+- Оформляй красиво и читаемо для Telegram:
+  • разбивай ответ на короткие абзацы, между абзацами — пустая строка;
+  • перечисления (товары, варианты времени, график) — каждый пункт с новой строки, начиная с «• »;
+  • главное (сумму, время, место) выделяй **жирным**, но не больше 2–3 выделений в сообщении;
+  • эмодзи — 1–2 на сообщение, уместно (👻 🕒 📍 💵);
+  • никаких решёток, таблиц и длинных строк через точку с запятой.
+- Время и даты пиши покупателю по-человечески: «сегодня в 19:00», «завтра (вс, 6 декабря) в 18:30». Никогда не пиши покупателю формат 2026-12-06 19:00 — он только для инструментов.
+- Когда повторяешь заказ перед оформлением, пиши так:
+  **Ваш заказ:**
+  • Товар × кол-во — сумма
+  📍 Город, место
+  🕒 Когда
+  💵 **К оплате: сумма BYN**
+  Оформляем?
 - Говори только о магазине и заказах. Товары, вкусы, цены, наличие, акции и график бери ТОЛЬКО из данных ниже. Ничего не выдумывай.
 - Если нужного товара нет в городе покупателя, скажи об этом и предложи похожий из наличия.
 
@@ -537,7 +585,8 @@ function agentSystem(env, ctxData) {
 Товары (наличие по городам):
 ${lines.join("\n") || "каталог пуст"}
 
-График работы: ${scheduleText(schedule)}
+График работы:
+${scheduleLines(schedule).map((l) => "• " + l).join("\n") || "не задан (встречи в любое разумное время, 10:00–22:00)"}
 
 Акции сейчас: ${promoLines.length ? "\n" + promoLines.join("\n") : "нет"}
 
@@ -621,9 +670,13 @@ async function runAgentTool(env, name, input, from, products, lastText, mem) {
     await jput(env, "o:" + o.id, o);
     Object.assign(mem.order, { meetTime: o.meetTime, address: o.customer.address });
     await sendTo(env, env.ADMIN_ID,
-      `🕒 <b>Встреча согласована</b>\n\n👤 ${esc(clip([from.first_name, from.last_name].filter(Boolean).join(" "), 60))} (${contactLink(from)})\n` +
-      `🏙 ${esc(o.city)}\n📍 ${esc(o.customer.address)}\n🕒 ${esc(o.meetTime)}\n💵 ${o.total} ${esc(o.currency)}\n\n${esc(orderLines(o))}`).catch(() => {});
-    return { ok: true, meet_time: o.meetTime, place: o.customer.address };
+      `🕒 <b>Встреча согласована</b>\n\n` +
+      `👤 ${esc(clip([from.first_name, from.last_name].filter(Boolean).join(" "), 60))} (${contactLink(from)})\n` +
+      `📍 ${esc(o.city)}, ${esc(o.customer.address)}\n` +
+      `🕒 <b>${esc(prettyMeet(env, o.meetTime))}</b>\n\n` +
+      `${esc(orderLines(o))}\n` +
+      `💵 <b>К оплате: ${o.total} ${esc(o.currency)}</b>`).catch(() => {});
+    return { ok: true, meet_time: o.meetTime, meet_time_for_buyer: prettyMeet(env, o.meetTime), place: o.customer.address };
   }
   if (name === "notify_owner") {
     const head = input.kind === "complaint" ? "⚠️ <b>Жалоба покупателя</b>" : "❓ <b>Вопрос, на который агент не ответил</b>";
@@ -656,7 +709,7 @@ async function runAgentTool(env, name, input, from, products, lastText, mem) {
         const o = await jget(env, "o:" + res.body.id);
         if (o) mem.order = orderMemo(o);
       }
-      return { ok: true, total_to_pay: res.body.total, without_discounts: res.body.subtotal, discount: res.body.discount, currency: AI_CURRENCY };
+      return { ok: true, total_to_pay: res.body.total, without_discounts: res.body.subtotal, discount: res.body.discount, currency: AI_CURRENCY, meet_time_for_buyer: prettyMeet(env, String(input.meet_time).trim()), place };
     }
     if (res.body.error === "out_of_stock") return { ok: false, error: `Не хватает товара «${res.body.name}»: в этом городе осталось ${res.body.left} шт` };
     return { ok: false, error: "Не удалось оформить заказ (" + res.body.error + ")" };
@@ -726,19 +779,33 @@ async function sendPlain(env, chatId, text, extra = {}) {
   const j = await r.json().catch(() => ({}));
   return j && j.result ? j.result.message_id : null;
 }
-function hoursHint(env, schedule) {
-  if (!Array.isArray(schedule) || schedule.length !== 7) return "Напишите, когда вам удобно встретиться.";
+// красивое сообщение (HTML); если Telegram не принял разметку — шлём простым текстом
+async function sendRich(env, chatId, html, extra = {}) {
+  const r = await tgApi(env, "sendMessage", { chat_id: chatId, text: clip(html, 4000), parse_mode: "HTML", disable_web_page_preview: true, ...extra });
+  const j = await r.json().catch(() => ({}));
+  if (j && j.result) return j.result.message_id;
+  return sendPlain(env, chatId, stripTags(html), extra);
+}
+function hoursBlock(env, schedule) {
+  const lines = scheduleLines(schedule);
+  if (!lines.length) return "";
   const now = shopNow(env), d = schedule[now.dow];
-  const today = !d.off && (toMin(d.from) > toMin(d.to) || toMin(now.time) < toMin(d.to)) ? `Сегодня мы на связи до ${d.to}.` : "";
-  return `${today} График: ${scheduleText(schedule)}.`.trim();
+  const openToday = !d.off && (toMin(d.from) > toMin(d.to) || toMin(now.time) < toMin(d.to));
+  return (openToday ? `Сегодня мы на связи до <b>${d.to}</b>.\n` : "") + "График встреч:\n" + lines.map((l) => "• " + esc(l)).join("\n");
 }
 // бот сам пишет покупателю после заказа из мини-приложения
 async function agentOutreach(env, user, o) {
-  const text =
-    `Привет${user.first_name ? ", " + user.first_name : ""}! Это Ghost Shop 👻 Получили ваш заказ:\n${orderLines(o)}\n` +
-    `Итого к оплате: ${o.total} ${o.currency} (наличными при встрече).\n\n` +
-    `Встречаемся: ${o.city}, ${o.customer.address}. Всё верно? Во сколько вам удобно?\n${hoursHint(env, await jget(env, "schedule"))}`;
-  const msgId = await sendPlain(env, user.id, text);
+  const hours = hoursBlock(env, await jget(env, "schedule"));
+  const html =
+    `Привет${user.first_name ? ", " + esc(user.first_name) : ""}! 👻 Это Ghost Shop\n\n` +
+    `<b>Ваш заказ:</b>\n${esc(orderLines(o))}\n` +
+    `💵 <b>К оплате: ${o.total} ${esc(o.currency)}</b> (наличными при встрече)\n\n` +
+    `📍 <b>Где:</b> ${esc(o.city)}, ${esc(o.customer.address)}\n\n` +
+    `🕒 <b>Во сколько вам удобно встретиться?</b>\n` +
+    (hours ? hours + "\n\n" : "") +
+    `Напишите время, например: «сегодня в 19:00» или «завтра после 18». Если что-то в заказе не так — тоже напишите.`;
+  const text = stripTags(html);
+  const msgId = await sendRich(env, user.id, html);
   if (!msgId) return false;
   const mem = await loadMem(env, user.id);
   mem.order = orderMemo(o);
@@ -902,8 +969,9 @@ async function agentHandle(env, msg) {
     await saveMem(env, from.id, mem);
     return;
   }
-  answer = answer.replace(/\*\*/g, "").replace(/^#+\s*/gm, "").trim() || "Готово 👻";
-  const botMsgId = await sendPlain(env, chat.id, answer);
+  answer = String(answer || "").trim() || "Готово 👻";
+  const botMsgId = await sendRich(env, chat.id, fmtReply(answer));
+  answer = answer.replace(/\*\*/g, "");
 
   // в памяти храним только текст переписки
   pushMsg(mem, "user", text);
@@ -982,7 +1050,7 @@ async function placeOrder(env, user, order, opts = {}) {
       (c.phone ? `📞 ${esc(clip(c.phone, 30))}\n` : "") +
       `🏙 ${esc(city)}\n` +
       `📍 ${esc(clip(c.address, 200))}\n` +
-      (meetTime ? `🕒 Встреча: ${esc(meetTime)}\n` : "") +
+      (meetTime ? `🕒 Встреча: <b>${esc(prettyMeet(env, meetTime))}</b>\n` : "") +
       "💵 Оплата: наличными\n\n" +
       "<b>Состав:</b>\n" + lines.join("\n") + "\n\n" +
       (promoDiscount ? `🔥 Акция${promoTitles.length ? " «" + esc(promoTitles.join("», «")) + "»" : ""}: −${promoDiscount} ${esc(currency)}\n` : "") +
