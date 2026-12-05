@@ -227,6 +227,7 @@ const tgApi = (env, method, payload) =>
   fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload || {}),
   });
+const contactLink = (u) => (u.username ? `@${esc(u.username)}` : `<a href="tg://user?id=${u.id}">профиль</a>`);
 const sendTo = (env, chat_id, text, extra = {}) => tgApi(env, "sendMessage", { chat_id, text, parse_mode: "HTML", ...extra });
 const round2 = (n) => Math.round(n * 100) / 100;
 const dayKey = (ts, env) => new Intl.DateTimeFormat("en-CA", { timeZone: env.TZ || "Europe/Minsk" }).format(new Date(ts));
@@ -326,9 +327,15 @@ async function applyOrderStatus(env, id, status) {
 }
 
 // ---- нажатия кнопок «Подтвердить / Отменить» в сообщении Telegram ----
-async function handleUpdate(request, env, upd) {
+async function handleUpdate(request, env, upd, ctx) {
   const okResp = () => new Response("ok");
   if (request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== (await webhookSecret(env))) return new Response("forbidden", { status: 403 });
+  // сообщение покупателя → отвечает ИИ-агент (в фоне, чтобы Telegram сразу получил ответ)
+  if (upd.message) {
+    const job = agentHandle(env, upd.message).catch((e) => console.log("agent error", e && e.message));
+    if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+    return okResp();
+  }
   const cq = upd.callback_query;
   if (!cq) return okResp();
   const answer = (text, show_alert = false) => tgApi(env, "answerCallbackQuery", { callback_query_id: cq.id, text, show_alert }).catch(() => {});
@@ -383,22 +390,382 @@ async function userExtras(env, uid, lv) {
   };
 }
 
+// =====================================================================
+// ИИ-агент: отвечает покупателям в чате бота, сам оформляет заказы
+// Настройки Worker (Settings → Variables and Secrets):
+//   ANTHROPIC_API_KEY (Secret) — ключ с console.anthropic.com
+//   (необязательно) AI_MODEL — модель Claude, по умолчанию claude-haiku-5-5
+// После обновления кода нажмите в админке «Кнопки в Telegram → Включить заново»,
+// чтобы бот начал получать сообщения покупателей.
+// =====================================================================
+const AI_MODEL_DEFAULT = "claude-haiku-5-5";
+const AI_CURRENCY = "BYN";
+const CHAT_KEEP = 24;           // сколько последних сообщений помнит агент
+const CHAT_TTL = 3 * 86400;     // переписка хранится 3 дня
+const AI_DAILY_LIMIT = 60;      // сообщений агенту от одного человека в сутки
+const WD_RU = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"];
+const WD_SHORT = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+
+// текущие дата и время магазина; dow: 0 = понедельник
+function shopNow(env, ts = Date.now()) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: env.TZ || "Europe/Minsk", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", weekday: "short", hour12: false,
+  }).formatToParts(new Date(ts));
+  const g = (t) => (parts.find((p) => p.type === t) || {}).value;
+  const hour = g("hour") === "24" ? "00" : g("hour");
+  return {
+    date: `${g("year")}-${g("month")}-${g("day")}`, time: `${hour}:${g("minute")}`,
+    dow: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(g("weekday")),
+  };
+}
+const toMin = (s) => { const [h, m] = String(s).split(":").map(Number); return h * 60 + m; };
+const dowOf = (y, m, d) => (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
+
+function scheduleText(schedule) {
+  if (!Array.isArray(schedule) || schedule.length !== 7) return "не задан (встречи в любое разумное время, 10:00–22:00)";
+  return schedule.map((d, i) => `${WD_SHORT[i]}: ${d.off ? "выходной" : `${d.from}–${d.to}`}`).join("; ");
+}
+
+// проверка времени встречи: формат, не в прошлом, не дальше 14 дней, в рабочие часы
+function checkMeetTime(env, schedule, str) {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(String(str || "").trim());
+  if (!m) return { ok: false, error: "Время нужно в формате ГГГГ-ММ-ДД ЧЧ:ММ" };
+  const [y, mo, d, h, mi] = m.slice(1).map(Number);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return { ok: false, error: "Неверная дата или время" };
+  const now = shopNow(env);
+  if (`${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}` < `${now.date} ${now.time}`) return { ok: false, error: "Это время уже прошло" };
+  const [ny, nm, nd] = now.date.split("-").map(Number);
+  if ((Date.UTC(y, mo - 1, d) - Date.UTC(ny, nm - 1, nd)) / 86400000 > 14) return { ok: false, error: "Можно договориться не дальше чем на 14 дней вперёд" };
+  if (!Array.isArray(schedule) || schedule.length !== 7) return { ok: true };
+  const t = h * 60 + mi, dow = dowOf(y, mo, d), day = schedule[dow], prev = schedule[(dow + 6) % 7];
+  const inDay = !day.off && (toMin(day.from) <= toMin(day.to) ? t >= toMin(day.from) && t <= toMin(day.to) : t >= toMin(day.from));
+  const tail = !prev.off && toMin(prev.from) > toMin(prev.to) && t <= toMin(prev.to); // хвост ночной смены прошлого дня
+  if (inDay || tail) return { ok: true };
+  return { ok: false, error: `В это время магазин не работает (${WD_SHORT[dow]}: ${day.off ? "выходной" : day.from + "–" + day.to})` };
+}
+
+const AGENT_TOOLS = [
+  {
+    name: "create_order",
+    description: "Оформить заказ покупателя. Вызывай только после того, как покупатель подтвердил итоговый заказ (товары, город, место и время).",
+    input_schema: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array", minItems: 1,
+          items: { type: "object", properties: { product_id: { type: "integer" }, qty: { type: "integer", minimum: 1 } }, required: ["product_id", "qty"] },
+        },
+        city: { type: "string", enum: CITIES },
+        place: { type: "string", description: "Место встречи: адрес, станция метро или ориентир, как сказал покупатель" },
+        meet_time: { type: "string", description: "Дата и время встречи по времени магазина, формат ГГГГ-ММ-ДД ЧЧ:ММ" },
+      },
+      required: ["items", "city", "place", "meet_time"],
+    },
+  },
+  {
+    name: "notify_owner",
+    description: "Передать владельцу магазина жалобу или проблему покупателя, либо вопрос, на который нет ответа в данных магазина. Владелец ответит покупателю лично.",
+    input_schema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["complaint", "question"] },
+        summary: { type: "string", description: "Коротко, в чём суть: что случилось или что спрашивают" },
+      },
+      required: ["kind", "summary"],
+    },
+  },
+];
+
+function agentSystem(env, ctxData) {
+  const { now, products, schedule, promos, level, from } = ctxData;
+  const lines = (products || []).map((p) => {
+    const disc = unitPromo(promos, p);
+    const st = CITIES.map((c) => `${c}: ${p.stocks[c]} шт`).join(", ");
+    return `[id ${p.id}] ${p.cat} · ${p.name}${p.desc ? ` (${p.desc})` : ""} — ${p.price} ${AI_CURRENCY}${disc ? ` (по акции −${disc} ${AI_CURRENCY} за шт)` : ""} · ${st}`;
+  });
+  const promoLines = promos.map((p) => `• ${p.title || "Акция"}${p.text ? ": " + clip(p.text, 200).replace(/\s+/g, " ") : ""}${p.endsAt ? ` (до ${shopNow(env, p.endsAt).date} ${shopNow(env, p.endsAt).time})` : ""}`);
+  return `Ты — продавец-консультант магазина Ghost Shop в Telegram. Магазин продаёт жидкости для электронных сигарет и расходники в городах ${CITIES.join(" и ")}. Продажа только совершеннолетним (18+). Оплата наличными при встрече.
+
+Сейчас ${now.date}, ${WD_RU[now.dow]}, ${now.time} по времени магазина.
+
+КАК ОБЩАТЬСЯ
+- Пиши по-русски, коротко и по-дружески, как живой продавец в мессенджере: обычно 1–3 предложения.
+- Без markdown: никаких звёздочек, решёток и списков с «-». Эмодзи изредка, например 👻.
+- Говори только о магазине и заказах. Товары, вкусы, цены, наличие, акции и график бери ТОЛЬКО из данных ниже. Ничего не выдумывай.
+- Если нужного товара нет в городе покупателя, скажи об этом и предложи похожий из наличия.
+
+КАК ОФОРМИТЬ ЗАКАЗ
+1. Выясни четыре вещи: какие товары и сколько; город (${CITIES.join(" или ")}); где встретиться (адрес, метро или ориентир); во сколько.
+2. Спрашивай только то, чего не хватает. Не спрашивай телефон, фамилию и другие данные.
+3. Время встречи должно попадать в график работы и быть не в прошлом. «Через час», «вечером», «завтра в 6» переводи в точные дату и время; если неясно — уточни.
+4. Про возраст не спрашивай. Но если покупатель сам даёт понять, что ему нет 18 (называет возраст, пишет, что школьник), — вежливо откажи и заказ не оформляй.
+5. Перед оформлением коротко повтори заказ: товары, город, место, время и примерную сумму. Спроси, оформлять ли. Вызывай create_order только после явного согласия.
+6. Итоговую сумму к оплате бери из ответа create_order: туда уже входят акции и скидка уровня. Скажи, что продавец подтвердит встречу.
+7. Если create_order вернул ошибку — объясни покупателю простыми словами и предложи вариант.
+- Купоны применяются только в мини-приложении магазина (кнопка «Открыть магазин»). Сам скидки не придумывай и не обещай.
+
+ПЕРЕДАЙ ВЛАДЕЛЬЦУ (notify_owner) и скажи покупателю, что продавец скоро ответит лично:
+- жалобы и проблемы: брак, не пришли на встречу, недоволен, возврат;
+- вопросы, на которые нет ответа в данных ниже.
+
+ДАННЫЕ МАГАЗИНА
+Товары (наличие по городам):
+${lines.join("\n") || "каталог пуст"}
+
+График работы: ${scheduleText(schedule)}
+
+Акции сейчас: ${promoLines.length ? "\n" + promoLines.join("\n") : "нет"}
+
+Покупатель: ${clip([from.first_name, from.last_name].filter(Boolean).join(" "), 60) || "без имени"}; уровень ${level.icon} ${level.name}${level.disc ? `, постоянная скидка ${level.disc}%` : ""}.`;
+}
+
+async function callClaude(env, system, messages) {
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: env.AI_MODEL || AI_MODEL_DEFAULT, max_tokens: 700, system, tools: AGENT_TOOLS, messages }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && j.error.message) || "claude_http_" + r.status);
+  return j;
+}
+
+async function runAgentTool(env, name, input, from, products, lastText) {
+  if (name === "notify_owner") {
+    const head = input.kind === "complaint" ? "⚠️ <b>Жалоба покупателя</b>" : "❓ <b>Вопрос, на который агент не ответил</b>";
+    await sendTo(env, env.ADMIN_ID,
+      `${head}\n\n👤 ${esc(clip([from.first_name, from.last_name].filter(Boolean).join(" "), 60))} (${contactLink(from)})\n\n` +
+      `${esc(clip(input.summary, 800))}\n\nПоследнее сообщение: «${esc(clip(lastText, 500))}»\n\nОтветьте покупателю лично.`);
+    return { ok: true, note: "Владелец получил сообщение и ответит лично" };
+  }
+  if (name === "create_order") {
+    if (!CITIES.includes(input.city)) return { ok: false, error: "Город должен быть одним из: " + CITIES.join(", ") };
+    const place = clip(String(input.place || "").trim(), 200);
+    if (!place) return { ok: false, error: "Не указано место встречи" };
+    const tcheck = checkMeetTime(env, await jget(env, "schedule"), input.meet_time);
+    if (!tcheck.ok) return { ok: false, error: tcheck.error };
+    const byId = new Map((products || []).map((p) => [p.id, p]));
+    const items = [];
+    for (const i of Array.isArray(input.items) ? input.items.slice(0, 20) : []) {
+      const id = parseInt(i.product_id, 10);
+      if (!byId.has(id)) return { ok: false, error: `Товара с id ${i.product_id} нет в каталоге` };
+      items.push({ id, qty: qtyOf(i.qty) });
+    }
+    if (!items.length) return { ok: false, error: "Не выбраны товары" };
+    const user = { id: from.id, first_name: from.first_name || "", last_name: from.last_name || "", username: from.username || "" };
+    const res = await placeOrder(env, user, {
+      customer: { first_name: user.first_name || "Покупатель", last_name: user.last_name, phone: "", address: place, city: input.city },
+      items, currency: AI_CURRENCY, meetTime: String(input.meet_time).trim(),
+    }, { via: "agent" });
+    if (res.body.ok) return { ok: true, total_to_pay: res.body.total, without_discounts: res.body.subtotal, discount: res.body.discount, currency: AI_CURRENCY };
+    if (res.body.error === "out_of_stock") return { ok: false, error: `Не хватает товара «${res.body.name}»: в этом городе осталось ${res.body.left} шт` };
+    return { ok: false, error: "Не удалось оформить заказ (" + res.body.error + ")" };
+  }
+  return { ok: false, error: "unknown_tool" };
+}
+
+async function agentHandle(env, msg) {
+  const chat = msg.chat || {}, from = msg.from || {};
+  if (chat.type !== "private" || !from.id || from.is_bot) return;
+  const say = (text, extra = {}) => tgApi(env, "sendMessage", { chat_id: chat.id, text: clip(text, 4000), ...extra });
+
+  let text = typeof msg.text === "string" ? msg.text.trim() : "";
+  if (!text && msg.location) text = `(покупатель отправил геолокацию: ${msg.location.latitude}, ${msg.location.longitude})`;
+  if (!text && msg.caption) text = msg.caption.trim();
+
+  if (/^\/start\b/.test(text)) {
+    const base = await appBase(env);
+    await say("Привет! Это Ghost Shop 👻 Напишите, что хотите заказать, в каком городе и когда удобно встретиться, — я всё оформлю. Или выберите товары в магазине:",
+      base ? { reply_markup: { inline_keyboard: [[{ text: "🛍 Открыть магазин", url: base + "?startapp=shop" }]] } } : {});
+    return;
+  }
+  if (!text) { await say("Пока я понимаю только текст 🙂 Напишите, пожалуйста, словами."); return; }
+  text = clip(text, 1500);
+
+  if (!env.ANTHROPIC_API_KEY || !env.STORE) {
+    await say("Спасибо за сообщение! Продавец скоро ответит вам 👻");
+    await sendTo(env, env.ADMIN_ID, `💬 Сообщение от ${contactLink(from)} (агент выключен: нет ключа ANTHROPIC_API_KEY):\n${esc(text)}`).catch(() => {});
+    return;
+  }
+
+  const now = shopNow(env);
+  const mem = (await jget(env, "chat:" + from.id)) || { d: "", n: 0, m: [] };
+  if (mem.d !== now.date) { mem.d = now.date; mem.n = 0; }
+  if (mem.n >= AI_DAILY_LIMIT && String(from.id) !== String(env.ADMIN_ID)) {
+    await say("На сегодня я ответил на много сообщений 🙂 Продавец скоро напишет вам лично.");
+    return;
+  }
+  mem.n += 1;
+
+  tgApi(env, "sendChatAction", { chat_id: chat.id, action: "typing" }).catch(() => {});
+
+  const [products, schedule, promosAll, cfg, bs] = await Promise.all([
+    loadStore(env), jget(env, "schedule"), jget(env, "promos"), getCfg(env), jget(env, "bstat"),
+  ]);
+  const promos = activeOnly(promosAll, Date.now());
+  const level = levelInfo(cfg, lvCount(cfg, (bs || {})[from.id]));
+  const system = agentSystem(env, { now, products: products || [], schedule, promos, level, from });
+
+  const msgs = [...mem.m, { role: "user", content: text }];
+  let answer = "";
+  try {
+    for (let step = 0; step < 5; step++) {
+      const res = await callClaude(env, system, msgs);
+      const content = res.content || [];
+      msgs.push({ role: "assistant", content });
+      const uses = content.filter((b) => b.type === "tool_use");
+      const said = content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+      if (res.stop_reason !== "tool_use" || !uses.length) { answer = said; break; }
+      const results = [];
+      for (const u of uses) {
+        let out;
+        try { out = await runAgentTool(env, u.name, u.input || {}, from, products, text); }
+        catch (e) { out = { ok: false, error: "Ошибка: " + (e && e.message) }; }
+        results.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify(out) });
+      }
+      msgs.push({ role: "user", content: results });
+    }
+  } catch (e) {
+    console.log("claude error", e && e.message);
+    await say("Секунду, у меня заминка 🙏 Продавец скоро ответит вам лично.");
+    await sendTo(env, env.ADMIN_ID, `⚠️ ИИ-агент не смог ответить (${esc(clip(e && e.message, 200))}).\nСообщение от ${contactLink(from)}:\n${esc(text)}`).catch(() => {});
+    return;
+  }
+  answer = answer.replace(/\*\*/g, "").trim() || "Готово 👻";
+  await say(answer);
+
+  // в памяти храним только текст переписки, пары «покупатель — агент»
+  mem.m = [...mem.m, { role: "user", content: text }, { role: "assistant", content: answer }].slice(-CHAT_KEEP);
+  await env.STORE.put("chat:" + from.id, JSON.stringify(mem), { expirationTtl: CHAT_TTL });
+}
+
+// ---- оформление заказа: общее для мини-приложения и ИИ-агента ----
+// order: { customer: {first_name, last_name, phone, address, city}, items: [{id, qty}], coupon?, currency, meetTime? }
+async function placeOrder(env, user, order, opts = {}) {
+    const c = order.customer || {};
+    const items = Array.isArray(order.items) ? order.items.slice(0, 50) : [];
+    if (!items.length) return { code: 400, body: { ok: false, error: "bad_order" } };
+    const viaAgent = opts.via === "agent";
+    const meetTime = clip(order.meetTime, 40);
+
+    const city = cityOf(c.city);
+    const store = await loadStore(env);
+    const byId = new Map((store || []).map((p) => [p.id, p]));
+
+    for (const i of items) {
+      const p = byId.get(parseInt(i.id, 10));
+      if (p && qtyOf(i.qty) > p.stocks[city]) {
+        return { code: 409, body: { ok: false, error: "out_of_stock", name: p.name, left: p.stocks[city] } };
+      }
+    }
+
+    const currency = clip(order.currency, 10);
+    let total = 0;
+    const rec = items.map((i) => {
+      const p = byId.get(parseInt(i.id, 10));
+      const qty = qtyOf(i.qty), price = p ? p.price : Number(i.price) || 0;
+      total += qty * price;
+      return { id: parseInt(i.id, 10), name: plain(p ? p.name : i.name, 100), qty, price, cat: p ? p.cat : plain(i.cat, 30) };
+    });
+    const lines = rec.map((i) => `• ${esc(i.name)} × ${i.qty} — ${i.qty * i.price} ${esc(currency)}`);
+
+    // Купон и акция не суммируются: покупатель выбирает одно.
+    // Выбран купон → скидка по акции не считается. Купон не выбран → действует акция.
+    let couponList = null, couponRec = null;
+    if (order.coupon) {
+      couponList = (await jget(env, "c:" + user.id)) || [];
+      couponRec = couponList.find((k) => k.id === order.coupon && !k.used);
+      if (!couponRec) return { code: 400, body: { ok: false, error: "bad_coupon" } };
+    }
+    let promoDiscount = 0, promoTitles = [];
+    if (!couponRec) {
+      const live = activeOnly(await jget(env, "promos"), Date.now());
+      for (const i of rec) {
+        const p = byId.get(i.id);
+        const u = p ? unitPromo(live, p) : 0;
+        promoDiscount += u * i.qty;
+      }
+      promoDiscount = round2(promoDiscount);
+      if (promoDiscount > 0) promoTitles = live.filter((p) => p.discVal > 0).map((p) => p.title).filter(Boolean);
+    }
+    const afterPromo = total - promoDiscount;
+
+    // постоянная скидка уровня: действует всегда, считается после акции
+    const cfg = await getCfg(env);
+    const mine = ((await jget(env, "bstat")) || {})[user.id];
+    const lv = levelInfo(cfg, lvCount(cfg, mine));
+    const levelDiscount = lv.disc > 0 ? Math.round(afterPromo * lv.disc) / 100 : 0;
+    const afterLevel = afterPromo - levelDiscount;
+    const couponDiscount = couponRec ? Math.round(afterLevel * couponRec.pct) / 100 : 0;
+    const discount = Math.round((promoDiscount + levelDiscount + couponDiscount) * 100) / 100;
+    const payable = Math.round((total - promoDiscount - levelDiscount - couponDiscount) * 100) / 100;
+
+    const orderId = String(Date.now()).padStart(15, "0") + "-" + Math.random().toString(36).slice(2, 6);
+    const withButtons = !!env.STORE && !!(await env.STORE.get("wh"));
+    const text =
+      (viaAgent ? "🛍 <b>Новый заказ</b> · 🤖 через ИИ-агента в чате\n\n" : "🛍 <b>Новый заказ</b>\n\n") +
+      `👤 ${esc(clip(c.first_name, 60))} ${esc(clip(c.last_name || "", 60))}\n` +
+      (c.phone ? `📞 ${esc(clip(c.phone, 30))}\n` : "") +
+      `🏙 ${esc(city)}\n` +
+      `📍 ${esc(clip(c.address, 200))}\n` +
+      (meetTime ? `🕒 Встреча: ${esc(meetTime)}\n` : "") +
+      "💵 Оплата: наличными\n\n" +
+      "<b>Состав:</b>\n" + lines.join("\n") + "\n\n" +
+      (promoDiscount ? `🔥 Акция${promoTitles.length ? " «" + esc(promoTitles.join("», «")) + "»" : ""}: −${promoDiscount} ${esc(currency)}\n` : "") +
+      (levelDiscount ? `🏅 Скидка уровня ${esc(lv.icon)} ${esc(lv.name)} −${lv.disc}%: −${levelDiscount} ${esc(currency)}\n` : "") +
+      (couponRec ? `🎟 Купон −${couponRec.pct}%: −${couponDiscount} ${esc(currency)}\n` : "") +
+      `<b>Итого к оплате: ${payable} ${esc(currency)}</b>\n\n` +
+      `Telegram: ${contactLink(user)} · ID ${user.id}\n\n` +
+      (withButtons ? "После получения денег нажмите кнопку ниже." : "После получения денег подтвердите заказ: Профиль → Управление магазином.");
+
+    const res = await sendTo(env, env.ADMIN_ID, text, withButtons
+      ? { reply_markup: { inline_keyboard: [[{ text: "✅ Подтвердить", callback_data: "ok:" + orderId }, { text: "✖ Отменить", callback_data: "no:" + orderId }]] } }
+      : {});
+    if (!res.ok) return { code: 502, body: { ok: false, error: "telegram_failed" } };
+
+    if (env.STORE) {
+      try {
+        // списываем остаток
+        if (store) {
+          for (const i of rec) {
+            const p = byId.get(i.id);
+            if (p) p.stocks[city] = Math.max(0, p.stocks[city] - i.qty);
+          }
+          await jput(env, KEY, store);
+        }
+        // сохраняем заказ (для подтверждения владельцем)
+        const id = orderId;
+        await jput(env, "o:" + id, {
+          id, ts: Date.now(), userId: user.id, username: user.username || "",
+          customer: { first_name: clip(c.first_name, 60), last_name: clip(c.last_name || "", 60), phone: clip(c.phone || "", 30), address: clip(c.address, 200) },
+          city, meetTime, via: viaAgent ? "agent" : "app", items: rec, total: payable, subtotal: total, discount, promoDiscount, levelDiscount, levelPct: lv.disc, couponDiscount, couponId: couponRec ? couponRec.id : null, couponPct: couponRec ? couponRec.pct : 0, currency, status: "new", liquid: rec.some((i) => i.cat === LIQUID),
+        });
+        if (couponRec) { couponRec.used = true; couponRec.orderId = id; await jput(env, "c:" + user.id, couponList); }
+        if (!(await jget(env, "u:" + user.id))) await jput(env, "u:" + user.id, { ref: null });
+      } catch {}
+    }
+
+    if (!viaAgent) await sendTo(env, user.id, "Спасибо! Заказ принят, мы скоро свяжемся с вами 👻").catch(() => {});
+    return { code: 200, body: { ok: true, id: orderId, total: payable, subtotal: total, discount, currency } };
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
     if (request.method !== "POST") return reply({ ok: true, service: "ghost-shop-orders" });
 
     let body;
     try { body = await request.json(); } catch { return reply({ ok: false, error: "bad_json" }, 400); }
 
-    if (body && body.update_id !== undefined) return handleUpdate(request, env, body);
+    if (body && body.update_id !== undefined) return handleUpdate(request, env, body, ctx);
     const action = body.action || "order";
     const auth = await verifyInitData(body.initData || "", env.BOT_TOKEN);
     const user = auth && auth.user;
     const isAdmin = !!user && String(user.id) === String(env.ADMIN_ID);
 
     const send = (chat_id, text, extra = {}) => sendTo(env, chat_id, text, extra);
-    const contactOf = (u) => (u.username ? `@${esc(u.username)}` : `<a href="tg://user?id=${u.id}">профиль</a>`);
+    const contactOf = contactLink;
     const goodCustomer = (c) => c && c.first_name && c.last_name && c.phone && c.address;
 
     // --- каталог, наличие и прогресс приглашений ---
@@ -656,7 +1023,7 @@ export default {
       if (!isAdmin) return reply({ ok: false, error: "forbidden" }, 403);
       if (!env.STORE) return reply({ ok: false, error: "no_kv" }, 500);
       const r = await (await tgApi(env, "setWebhook", {
-        url: new URL(request.url).origin + "/", secret_token: await webhookSecret(env), allowed_updates: ["callback_query"],
+        url: new URL(request.url).origin + "/", secret_token: await webhookSecret(env), allowed_updates: ["callback_query", "message"],
       })).json().catch(() => ({}));
       if (!r.ok) return reply({ ok: false, error: r.description || "setWebhook_failed" }, 502);
       await env.STORE.put("wh", "1");
@@ -741,109 +1108,10 @@ export default {
       return reply({ ok: true });
     }
 
-    // --- заказ ---
+    // --- заказ из мини-приложения ---
     const order = body.order || {};
-    const c = order.customer || {};
-    const items = Array.isArray(order.items) ? order.items.slice(0, 50) : [];
-    if (!items.length || !goodCustomer(c)) return reply({ ok: false, error: "bad_order" }, 400);
-
-    const city = cityOf(c.city);
-    const store = await loadStore(env);
-    const byId = new Map((store || []).map((p) => [p.id, p]));
-
-    for (const i of items) {
-      const p = byId.get(parseInt(i.id, 10));
-      if (p && qtyOf(i.qty) > p.stocks[city]) {
-        return reply({ ok: false, error: "out_of_stock", name: p.name, left: p.stocks[city] }, 409);
-      }
-    }
-
-    const currency = clip(order.currency, 10);
-    let total = 0;
-    const rec = items.map((i) => {
-      const p = byId.get(parseInt(i.id, 10));
-      const qty = qtyOf(i.qty), price = p ? p.price : Number(i.price) || 0;
-      total += qty * price;
-      return { id: parseInt(i.id, 10), name: plain(p ? p.name : i.name, 100), qty, price, cat: p ? p.cat : plain(i.cat, 30) };
-    });
-    const lines = rec.map((i) => `• ${esc(i.name)} × ${i.qty} — ${i.qty * i.price} ${esc(currency)}`);
-
-    // Купон и акция не суммируются: покупатель выбирает одно.
-    // Выбран купон → скидка по акции не считается. Купон не выбран → действует акция.
-    let couponList = null, couponRec = null;
-    if (order.coupon) {
-      couponList = (await jget(env, "c:" + user.id)) || [];
-      couponRec = couponList.find((k) => k.id === order.coupon && !k.used);
-      if (!couponRec) return reply({ ok: false, error: "bad_coupon" }, 400);
-    }
-    let promoDiscount = 0, promoTitles = [];
-    if (!couponRec) {
-      const live = activeOnly(await jget(env, "promos"), Date.now());
-      for (const i of rec) {
-        const p = byId.get(i.id);
-        const u = p ? unitPromo(live, p) : 0;
-        promoDiscount += u * i.qty;
-      }
-      promoDiscount = round2(promoDiscount);
-      if (promoDiscount > 0) promoTitles = live.filter((p) => p.discVal > 0).map((p) => p.title).filter(Boolean);
-    }
-    const afterPromo = total - promoDiscount;
-
-    // постоянная скидка уровня: действует всегда, считается после акции
-    const cfg = await getCfg(env);
-    const mine = ((await jget(env, "bstat")) || {})[user.id];
-    const lv = levelInfo(cfg, lvCount(cfg, mine));
-    const levelDiscount = lv.disc > 0 ? Math.round(afterPromo * lv.disc) / 100 : 0;
-    const afterLevel = afterPromo - levelDiscount;
-    const couponDiscount = couponRec ? Math.round(afterLevel * couponRec.pct) / 100 : 0;
-    const discount = Math.round((promoDiscount + levelDiscount + couponDiscount) * 100) / 100;
-    const payable = Math.round((total - promoDiscount - levelDiscount - couponDiscount) * 100) / 100;
-
-    const orderId = String(Date.now()).padStart(15, "0") + "-" + Math.random().toString(36).slice(2, 6);
-    const withButtons = !!env.STORE && !!(await env.STORE.get("wh"));
-    const text =
-      "🛍 <b>Новый заказ</b>\n\n" +
-      `👤 ${esc(clip(c.first_name, 60))} ${esc(clip(c.last_name, 60))}\n` +
-      `📞 ${esc(clip(c.phone, 30))}\n` +
-      `🏙 ${esc(city)}\n` +
-      `📍 ${esc(clip(c.address, 200))}\n` +
-      "💵 Оплата: наличными\n\n" +
-      "<b>Состав:</b>\n" + lines.join("\n") + "\n\n" +
-      (promoDiscount ? `🔥 Акция${promoTitles.length ? " «" + esc(promoTitles.join("», «")) + "»" : ""}: −${promoDiscount} ${esc(currency)}\n` : "") +
-      (levelDiscount ? `🏅 Скидка уровня ${esc(lv.icon)} ${esc(lv.name)} −${lv.disc}%: −${levelDiscount} ${esc(currency)}\n` : "") +
-      (couponRec ? `🎟 Купон −${couponRec.pct}%: −${couponDiscount} ${esc(currency)}\n` : "") +
-      `<b>Итого к оплате: ${payable} ${esc(currency)}</b>\n\n` +
-      `Telegram: ${contactOf(user)} · ID ${user.id}\n\n` +
-      (withButtons ? "После получения денег нажмите кнопку ниже." : "После получения денег подтвердите заказ: Профиль → Управление магазином.");
-
-    const res = await send(env.ADMIN_ID, text, withButtons
-      ? { reply_markup: { inline_keyboard: [[{ text: "✅ Подтвердить", callback_data: "ok:" + orderId }, { text: "✖ Отменить", callback_data: "no:" + orderId }]] } }
-      : {});
-    if (!res.ok) return reply({ ok: false, error: "telegram_failed" }, 502);
-
-    if (env.STORE) {
-      try {
-        // списываем остаток
-        if (store) {
-          for (const i of rec) {
-            const p = byId.get(i.id);
-            if (p) p.stocks[city] = Math.max(0, p.stocks[city] - i.qty);
-          }
-          await jput(env, KEY, store);
-        }
-        // сохраняем заказ (для подтверждения владельцем)
-        const id = orderId;
-        await jput(env, "o:" + id, {
-          id, ts: Date.now(), userId: user.id, username: user.username || "",
-          customer: { first_name: clip(c.first_name, 60), last_name: clip(c.last_name, 60), phone: clip(c.phone, 30), address: clip(c.address, 200) },
-          city, items: rec, total: payable, subtotal: total, discount, promoDiscount, levelDiscount, levelPct: lv.disc, couponDiscount, couponId: couponRec ? couponRec.id : null, couponPct: couponRec ? couponRec.pct : 0, currency, status: "new", liquid: rec.some((i) => i.cat === LIQUID),
-        });
-        if (couponRec) { couponRec.used = true; couponRec.orderId = id; await jput(env, "c:" + user.id, couponList); }
-        if (!(await jget(env, "u:" + user.id))) await jput(env, "u:" + user.id, { ref: null });
-      } catch {}
-    }
-
-    await send(user.id, "Спасибо! Заказ принят, мы скоро свяжемся с вами 👻").catch(() => {});
-    return reply({ ok: true });
+    if (!goodCustomer(order.customer)) return reply({ ok: false, error: "bad_order" }, 400);
+    const placed = await placeOrder(env, user, order);
+    return reply(placed.body, placed.code);
   },
 };

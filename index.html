@@ -884,7 +884,7 @@ let histOpen = false;
 function orderCard(o) {
   return `<div class="line ord"><div style="flex:1;min-width:0">
       <div class="name">${esc(o.customer.first_name)} ${esc(o.customer.last_name)} · ${o.total} ${esc(o.currency)}</div>
-      <div class="desc">${esc(o.customer.phone)} · ${esc(o.customer.address)}</div>
+      <div class="desc">${o.via === "agent" ? "🤖 через чат · " : ""}${o.customer.phone ? esc(o.customer.phone) + " · " : ""}${esc(o.customer.address)}${o.meetTime ? ` · 🕒 ${esc(o.meetTime)}` : ""}</div>
       <div class="desc">${o.items.map(i => `${esc(i.name)} ×${i.qty}`).join(", ")}</div>
       <div class="desc">${STATUS[o.status] || o.status}${o.liquid ? " · есть жидкость" : ""}${o.city ? ` · 🏙 ${esc(o.city)}` : ""}${o.promoDiscount ? ` · акция −${o.promoDiscount} ${esc(o.currency)}` : ""}${o.levelPct ? ` · скидка уровня −${o.levelPct}%` : ""}${o.couponPct ? ` · купон −${o.couponPct}%` : ""}</div>
       ${o.status === "new" ? `<div class="admrow" style="margin-top:8px"><button class="add" data-order="${o.id}" data-status="done">✅ Подтвердить</button><button class="add alt" data-order="${o.id}" data-status="cancelled">Отменить</button></div>` : ""}
