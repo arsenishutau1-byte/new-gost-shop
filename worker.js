@@ -339,6 +339,12 @@ async function handleUpdate(request, env, upd, ctx) {
   const cq = upd.callback_query;
   if (!cq) return okResp();
   const answer = (text, show_alert = false) => tgApi(env, "answerCallbackQuery", { callback_query_id: cq.id, text, show_alert }).catch(() => {});
+  const mb = /^(hold|go|del):(\d{1,15})(?::(\d{1,12}))?$/.exec(cq.data || "");
+  if (mb) {
+    if (String(cq.from && cq.from.id) !== String(env.ADMIN_ID)) { await answer("Только владелец магазина", true); return okResp(); }
+    if (env.STORE) await mirrorButton(env, cq, mb[1], Number(mb[2]), Number(mb[3] || 0));
+    return okResp();
+  }
   const m = /^(ok|no):(.+)$/.exec(cq.data || "");
   if (!m) { await answer(); return okResp(); }
   if (String(cq.from && cq.from.id) !== String(env.ADMIN_ID)) { await answer("Только владелец магазина", true); return okResp(); }
@@ -467,6 +473,18 @@ const AGENT_TOOLS = [
     },
   },
   {
+    name: "set_meeting",
+    description: "Записать согласованные время (и, если покупатель хочет другое, место) встречи для его уже оформленного заказа. Вызывай, когда покупатель назвал или подтвердил время.",
+    input_schema: {
+      type: "object",
+      properties: {
+        meet_time: { type: "string", description: "Дата и время встречи по времени магазина, формат ГГГГ-ММ-ДД ЧЧ:ММ" },
+        place: { type: "string", description: "Новое место встречи, только если покупатель хочет изменить место" },
+      },
+      required: ["meet_time"],
+    },
+  },
+  {
     name: "notify_owner",
     description: "Передать владельцу магазина жалобу или проблему покупателя, либо вопрос, на который нет ответа в данных магазина. Владелец ответит покупателю лично.",
     input_schema: {
@@ -481,7 +499,7 @@ const AGENT_TOOLS = [
 ];
 
 function agentSystem(env, ctxData) {
-  const { now, products, schedule, promos, level, from } = ctxData;
+  const { now, products, schedule, promos, level, from, order } = ctxData;
   const lines = (products || []).map((p) => {
     const disc = unitPromo(promos, p);
     const st = CITIES.map((c) => `${c}: ${p.stocks[c]} шт`).join(", ");
@@ -520,7 +538,12 @@ ${lines.join("\n") || "каталог пуст"}
 
 Акции сейчас: ${promoLines.length ? "\n" + promoLines.join("\n") : "нет"}
 
-Покупатель: ${clip([from.first_name, from.last_name].filter(Boolean).join(" "), 60) || "без имени"}; уровень ${level.icon} ${level.name}${level.disc ? `, постоянная скидка ${level.disc}%` : ""}.`;
+Покупатель: ${clip([from.first_name, from.last_name].filter(Boolean).join(" "), 60) || "без имени"}; уровень ${level.icon} ${level.name}${level.disc ? `, постоянная скидка ${level.disc}%` : ""}.${order ? `
+
+АКТИВНЫЙ ЗАКАЗ ПОКУПАТЕЛЯ (уже оформлен, заново через create_order НЕ оформляй):
+${order.lines}
+Итого к оплате: ${order.total} ${order.currency}. Город: ${order.city}. Место: ${order.address}. Время встречи: ${order.meetTime || "ещё не согласовано"}.
+Твоя задача по этому заказу: убедиться, что состав верный, и согласовать время встречи (и место, если покупатель хочет другое). Как только время понятно и попадает в график — вызови set_meeting и подтверди покупателю. Если покупатель хочет изменить состав или отменить заказ — вызови notify_owner, продавец поправит сам.` : ""}`;
 }
 
 async function callClaude(env, system, messages) {
@@ -581,7 +604,24 @@ async function agentLoopClaude(env, system, history, text, runTool) {
   return "";
 }
 
-async function runAgentTool(env, name, input, from, products, lastText) {
+async function runAgentTool(env, name, input, from, products, lastText, mem) {
+  if (name === "set_meeting") {
+    if (!mem || !mem.order) return { ok: false, error: "У покупателя нет оформленного заказа" };
+    const tcheck = checkMeetTime(env, await jget(env, "schedule"), input.meet_time);
+    if (!tcheck.ok) return { ok: false, error: tcheck.error };
+    const o = await jget(env, "o:" + mem.order.id);
+    if (!o) return { ok: false, error: "Заказ не найден" };
+    if (o.status === "cancelled") return { ok: false, error: "Этот заказ уже отменён" };
+    o.meetTime = String(input.meet_time).trim();
+    const place = clip(String(input.place || "").trim(), 200);
+    if (place) o.customer.address = place;
+    await jput(env, "o:" + o.id, o);
+    Object.assign(mem.order, { meetTime: o.meetTime, address: o.customer.address });
+    await sendTo(env, env.ADMIN_ID,
+      `🕒 <b>Встреча согласована</b>\n\n👤 ${esc(clip([from.first_name, from.last_name].filter(Boolean).join(" "), 60))} (${contactLink(from)})\n` +
+      `🏙 ${esc(o.city)}\n📍 ${esc(o.customer.address)}\n🕒 ${esc(o.meetTime)}\n💵 ${o.total} ${esc(o.currency)}\n\n${esc(orderLines(o))}`).catch(() => {});
+    return { ok: true, meet_time: o.meetTime, place: o.customer.address };
+  }
   if (name === "notify_owner") {
     const head = input.kind === "complaint" ? "⚠️ <b>Жалоба покупателя</b>" : "❓ <b>Вопрос, на который агент не ответил</b>";
     await sendTo(env, env.ADMIN_ID,
@@ -608,11 +648,119 @@ async function runAgentTool(env, name, input, from, products, lastText) {
       customer: { first_name: user.first_name || "Покупатель", last_name: user.last_name, phone: "", address: place, city: input.city },
       items, currency: AI_CURRENCY, meetTime: String(input.meet_time).trim(),
     }, { via: "agent" });
-    if (res.body.ok) return { ok: true, total_to_pay: res.body.total, without_discounts: res.body.subtotal, discount: res.body.discount, currency: AI_CURRENCY };
+    if (res.body.ok) {
+      if (mem) {
+        const o = await jget(env, "o:" + res.body.id);
+        if (o) mem.order = orderMemo(o);
+      }
+      return { ok: true, total_to_pay: res.body.total, without_discounts: res.body.subtotal, discount: res.body.discount, currency: AI_CURRENCY };
+    }
     if (res.body.error === "out_of_stock") return { ok: false, error: `Не хватает товара «${res.body.name}»: в этом городе осталось ${res.body.left} шт` };
     return { ok: false, error: "Не удалось оформить заказ (" + res.body.error + ")" };
   }
   return { ok: false, error: "unknown_tool" };
+}
+
+// ---- память диалога, копии владельцу, первое сообщение после заказа ----
+const orderLines = (o) => (o.items || []).map((i) => `• ${i.name} × ${i.qty} — ${round2(i.qty * i.price)} ${o.currency || AI_CURRENCY}`).join("\n");
+const orderMemo = (o) => ({ id: o.id, lines: orderLines(o), total: o.total, currency: o.currency || AI_CURRENCY, city: o.city, address: o.customer.address, meetTime: o.meetTime || "" });
+const loadMem = async (env, uid) => (await jget(env, "chat:" + uid)) || { d: "", n: 0, m: [] };
+const saveMem = (env, uid, mem) => env.STORE.put("chat:" + uid, JSON.stringify(mem), { expirationTtl: CHAT_TTL });
+function pushMsg(mem, role, content) {
+  const last = mem.m[mem.m.length - 1];
+  if (last && last.role === role) last.content += "\n" + content; // подряд одной стороны — склеиваем
+  else mem.m.push({ role, content });
+  while (mem.m.length > CHAT_KEEP || (mem.m.length && mem.m[0].role !== "user")) mem.m.shift();
+}
+const fullName = (u) => clip([u.first_name, u.last_name].filter(Boolean).join(" "), 60) || "Покупатель";
+function mirrorKb(uid, hold, botMsgId) {
+  const row = [{ text: hold ? "▶️ Вернуть агенту" : "✋ Перехватить", callback_data: (hold ? "go:" : "hold:") + uid }];
+  if (botMsgId) row.push({ text: "🗑 Удалить ответ", callback_data: `del:${uid}:${botMsgId}` });
+  return { inline_keyboard: [row] };
+}
+// копия переписки владельцу: что написал покупатель и что ответил агент
+async function mirrorToOwner(env, from, userText, botText, botMsgId, hold) {
+  if (String(from.id) === String(env.ADMIN_ID)) return;
+  await sendTo(env, env.ADMIN_ID,
+    `💬 <b>${esc(fullName(from))}</b> (${contactLink(from)}) · ID ${from.id}\n\n` +
+    (userText ? `👤 ${esc(clip(userText, 1500))}\n\n` : "") +
+    (botText ? `🤖 ${esc(clip(botText, 2000))}\n\n` : "") +
+    (hold ? "✋ Агент на паузе в этом диалоге — отвечаете вы.\n" : "") +
+    "↩️ Ответьте на это сообщение (Reply) — текст уйдёт покупателю от магазина.",
+    { reply_markup: mirrorKb(from.id, hold, botMsgId), disable_web_page_preview: true }).catch(() => {});
+}
+async function sendPlain(env, chatId, text, extra = {}) {
+  const r = await tgApi(env, "sendMessage", { chat_id: chatId, text: clip(text, 4000), ...extra });
+  const j = await r.json().catch(() => ({}));
+  return j && j.result ? j.result.message_id : null;
+}
+function hoursHint(env, schedule) {
+  if (!Array.isArray(schedule) || schedule.length !== 7) return "Напишите, когда вам удобно встретиться.";
+  const now = shopNow(env), d = schedule[now.dow];
+  const today = !d.off && (toMin(d.from) > toMin(d.to) || toMin(now.time) < toMin(d.to)) ? `Сегодня мы на связи до ${d.to}.` : "";
+  return `${today} График: ${scheduleText(schedule)}.`.trim();
+}
+// бот сам пишет покупателю после заказа из мини-приложения
+async function agentOutreach(env, user, o) {
+  const text =
+    `Привет${user.first_name ? ", " + user.first_name : ""}! Это Ghost Shop 👻 Получили ваш заказ:\n${orderLines(o)}\n` +
+    `Итого к оплате: ${o.total} ${o.currency} (наличными при встрече).\n\n` +
+    `Встречаемся: ${o.city}, ${o.customer.address}. Всё верно? Во сколько вам удобно?\n${hoursHint(env, await jget(env, "schedule"))}`;
+  const msgId = await sendPlain(env, user.id, text);
+  if (!msgId) return false;
+  const mem = await loadMem(env, user.id);
+  mem.order = orderMemo(o);
+  mem.lastBot = msgId;
+  pushMsg(mem, "user", "(покупатель оформил заказ в мини-приложении)");
+  pushMsg(mem, "assistant", text);
+  await saveMem(env, user.id, mem);
+  await mirrorToOwner(env, user, "", "Написал покупателю после заказа:\n" + text, msgId, !!mem.hold);
+  return true;
+}
+// владелец ответил (Reply) на копию диалога или на заказ — пересылаем покупателю
+async function ownerReply(env, msg, text) {
+  const src = msg.reply_to_message && (msg.reply_to_message.text || msg.reply_to_message.caption || "");
+  const m = /\bID (\d{3,15})\b/.exec(src || "");
+  if (!m) return false;
+  const uid = Number(m[1]);
+  const msgId = await sendPlain(env, uid, text);
+  if (!msgId) { await sendTo(env, env.ADMIN_ID, "Не удалось отправить: покупатель мог заблокировать бота."); return true; }
+  const mem = await loadMem(env, uid);
+  pushMsg(mem, "assistant", text);
+  mem.lastBot = msgId;
+  await saveMem(env, uid, mem);
+  await tgApi(env, "sendMessage", {
+    chat_id: env.ADMIN_ID, text: "✅ Отправлено покупателю от магазина." + (mem.hold ? "" : " Агент продолжит диалог; чтобы отвечать самому — нажмите «✋ Перехватить»."),
+    reply_markup: mirrorKb(uid, !!mem.hold, msgId),
+  }).catch(() => {});
+  return true;
+}
+// кнопки под копией диалога: перехватить / вернуть агенту / удалить ответ
+async function mirrorButton(env, cq, act, uid, botMsgId) {
+  const answer = (text) => tgApi(env, "answerCallbackQuery", { callback_query_id: cq.id, text }).catch(() => {});
+  const mem = await loadMem(env, uid);
+  if (act === "del") {
+    const r = await (await tgApi(env, "deleteMessage", { chat_id: uid, message_id: botMsgId })).json().catch(() => ({}));
+    if (r.ok && mem.lastBot === botMsgId) {
+      const last = mem.m[mem.m.length - 1];
+      if (last && last.role === "assistant") mem.m.pop();
+      mem.lastBot = null;
+      await saveMem(env, uid, mem);
+    }
+    await answer(r.ok ? "Сообщение удалено у покупателя" : "Не удалось удалить (прошло больше 48 часов?)");
+    return;
+  }
+  mem.hold = act === "hold";
+  await saveMem(env, uid, mem);
+  await answer(mem.hold ? "Агент молчит в этом диалоге. Отвечайте реплаем на копии." : "Агент снова отвечает покупателю");
+  if (cq.message) {
+    const row = ((cq.message.reply_markup && cq.message.reply_markup.inline_keyboard) || [[]])[0] || [];
+    const del = row.find((b) => /^del:/.test(b.callback_data || ""));
+    await tgApi(env, "editMessageReplyMarkup", {
+      chat_id: cq.message.chat.id, message_id: cq.message.message_id,
+      reply_markup: mirrorKb(uid, mem.hold, del ? Number(del.callback_data.split(":")[2]) : null),
+    }).catch(() => {});
+  }
 }
 
 async function agentHandle(env, msg) {
@@ -623,6 +771,9 @@ async function agentHandle(env, msg) {
   let text = typeof msg.text === "string" ? msg.text.trim() : "";
   if (!text && msg.location) text = `(покупатель отправил геолокацию: ${msg.location.latitude}, ${msg.location.longitude})`;
   if (!text && msg.caption) text = msg.caption.trim();
+
+  const isOwner = String(from.id) === String(env.ADMIN_ID);
+  if (isOwner && text && msg.reply_to_message && env.STORE && (await ownerReply(env, msg, clip(text, 3500)))) return;
 
   if (/^\/start\b/.test(text)) {
     const base = await appBase(env);
@@ -640,7 +791,14 @@ async function agentHandle(env, msg) {
   }
 
   const now = shopNow(env);
-  const mem = (await jget(env, "chat:" + from.id)) || { d: "", n: 0, m: [] };
+  const mem = await loadMem(env, from.id);
+  if (mem.hold && !isOwner) {
+    // владелец перехватил диалог: агент молчит, сообщение уходит владельцу
+    pushMsg(mem, "user", text);
+    await saveMem(env, from.id, mem);
+    await mirrorToOwner(env, from, text, "", null, true);
+    return;
+  }
   if (mem.d !== now.date) { mem.d = now.date; mem.n = 0; }
   if (mem.n >= AI_DAILY_LIMIT && String(from.id) !== String(env.ADMIN_ID)) {
     await say("На сегодня я ответил на много сообщений 🙂 Продавец скоро напишет вам лично.");
@@ -655,10 +813,10 @@ async function agentHandle(env, msg) {
   ]);
   const promos = activeOnly(promosAll, Date.now());
   const level = levelInfo(cfg, lvCount(cfg, (bs || {})[from.id]));
-  const system = agentSystem(env, { now, products: products || [], schedule, promos, level, from });
+  const system = agentSystem(env, { now, products: products || [], schedule, promos, level, from, order: mem.order });
 
   const runTool = async (name, input) => {
-    try { return await runAgentTool(env, name, input, from, products, text); }
+    try { return await runAgentTool(env, name, input, from, products, text, mem); }
     catch (e) { return { ok: false, error: "Ошибка: " + (e && e.message) }; }
   };
   let answer = "";
@@ -669,15 +827,20 @@ async function agentHandle(env, msg) {
   } catch (e) {
     console.log("ai error", e && e.message);
     await say("Секунду, у меня заминка 🙏 Продавец скоро ответит вам лично.");
-    await sendTo(env, env.ADMIN_ID, `⚠️ ИИ-агент не смог ответить (${esc(clip(e && e.message, 200))}).\nСообщение от ${contactLink(from)}:\n${esc(text)}`).catch(() => {});
+    await sendTo(env, env.ADMIN_ID, `⚠️ ИИ-агент не смог ответить (${esc(clip(e && e.message, 200))}).\nСообщение от ${contactLink(from)} · ID ${from.id}:\n${esc(text)}\n\n↩️ Ответьте на это сообщение — текст уйдёт покупателю.`).catch(() => {});
+    pushMsg(mem, "user", text);
+    await saveMem(env, from.id, mem);
     return;
   }
   answer = answer.replace(/\*\*/g, "").replace(/^#+\s*/gm, "").trim() || "Готово 👻";
-  await say(answer);
+  const botMsgId = await sendPlain(env, chat.id, answer);
 
-  // в памяти храним только текст переписки, пары «покупатель — агент»
-  mem.m = [...mem.m, { role: "user", content: text }, { role: "assistant", content: answer }].slice(-CHAT_KEEP);
-  await env.STORE.put("chat:" + from.id, JSON.stringify(mem), { expirationTtl: CHAT_TTL });
+  // в памяти храним только текст переписки
+  pushMsg(mem, "user", text);
+  pushMsg(mem, "assistant", answer);
+  mem.lastBot = botMsgId;
+  await saveMem(env, from.id, mem);
+  await mirrorToOwner(env, from, text, answer, botMsgId, false);
 }
 
 // ---- оформление заказа: общее для мини-приложения и ИИ-агента ----
@@ -764,6 +927,7 @@ async function placeOrder(env, user, order, opts = {}) {
       : {});
     if (!res.ok) return { code: 502, body: { ok: false, error: "telegram_failed" } };
 
+    let savedOrder = null;
     if (env.STORE) {
       try {
         // списываем остаток
@@ -776,17 +940,22 @@ async function placeOrder(env, user, order, opts = {}) {
         }
         // сохраняем заказ (для подтверждения владельцем)
         const id = orderId;
-        await jput(env, "o:" + id, {
+        savedOrder = {
           id, ts: Date.now(), userId: user.id, username: user.username || "",
           customer: { first_name: clip(c.first_name, 60), last_name: clip(c.last_name || "", 60), phone: clip(c.phone || "", 30), address: clip(c.address, 200) },
           city, meetTime, via: viaAgent ? "agent" : "app", items: rec, total: payable, subtotal: total, discount, promoDiscount, levelDiscount, levelPct: lv.disc, couponDiscount, couponId: couponRec ? couponRec.id : null, couponPct: couponRec ? couponRec.pct : 0, currency, status: "new", liquid: rec.some((i) => i.cat === LIQUID),
-        });
+        };
+        await jput(env, "o:" + id, savedOrder);
         if (couponRec) { couponRec.used = true; couponRec.orderId = id; await jput(env, "c:" + user.id, couponList); }
         if (!(await jget(env, "u:" + user.id))) await jput(env, "u:" + user.id, { ref: null });
       } catch {}
     }
 
-    if (!viaAgent) await sendTo(env, user.id, "Спасибо! Заказ принят, мы скоро свяжемся с вами 👻").catch(() => {});
+    if (!viaAgent) {
+      // бот сам пишет покупателю: сверяет заказ и спрашивает время встречи
+      const sent = savedOrder ? await agentOutreach(env, user, savedOrder).catch((e) => { console.log("outreach", e && e.message); return false; }) : false;
+      if (!sent) await sendTo(env, user.id, "Спасибо! Заказ принят, мы скоро свяжемся с вами 👻").catch(() => {});
+    }
     return { code: 200, body: { ok: true, id: orderId, total: payable, subtotal: total, discount, currency } };
 }
 
