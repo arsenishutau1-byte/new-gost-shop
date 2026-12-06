@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Ghost Shop — продажи</title>
+<style>
+  :root { --bg:#efeafd; --ink:#241b4b; --card:#fff; --hint:#6d6590; --accent:#5b3df5; --accent-soft:#e4ddff; --line:rgba(36,27,75,.10); --grid:rgba(36,27,75,.08); --good:#1f8a5b; --bad:#c03a4e; --soft:0 8px 24px rgba(36,27,75,.10); }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0a0818; --ink:#f4f0ff; --card:#15122b; --hint:#9d97c9; --accent:#8a5cff; --accent-soft:#2a2150; --line:rgba(244,240,255,.10); --grid:rgba(244,240,255,.08); --good:#4cc38a; --bad:#ff6b81; --soft:none; }
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--ink); font-family:"Nunito", ui-rounded, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width:920px; margin:0 auto; padding:16px 14px 40px; }
+  header { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:14px; }
+  h1 { font-size:22px; margin:0; font-weight:900; }
+  .sub { color:var(--hint); font-size:13px; margin-top:2px; }
+  h2 { font-size:16px; margin:0 0 10px; font-weight:800; }
+  button { font:inherit; cursor:pointer; }
+  .ref { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:12px; padding:8px 12px; font-weight:800; font-size:13px; }
+  .filters { display:flex; flex-wrap:wrap; gap:6px 14px; margin-bottom:14px; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .chip { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:999px; padding:7px 13px; font-weight:800; font-size:13px; }
+  .chip.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:16px; box-shadow:var(--soft); margin-bottom:14px; }
+  .hero { display:flex; flex-wrap:wrap; align-items:flex-end; gap:6px 18px; }
+  .hero .big { font-size:40px; font-weight:900; line-height:1.05; letter-spacing:-.5px; }
+  .hero .cap { color:var(--hint); font-size:13px; font-weight:700; }
+  .kpis { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin-top:14px; }
+  .kpi { background:var(--bg); border-radius:14px; padding:10px 12px; }
+  .kpi b { display:block; font-size:19px; font-weight:900; }
+  .kpi span { color:var(--hint); font-size:12px; font-weight:700; }
+  @media (max-width:560px) { .kpis { grid-template-columns:repeat(2, 1fr); } .hero .big { font-size:34px; } }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:720px) { .grid2 { grid-template-columns:1fr; } }
+  .chart { position:relative; }
+  .chart svg { display:block; width:100%; height:auto; overflow:visible; }
+  .tip { position:absolute; pointer-events:none; background:var(--ink); color:var(--bg); border-radius:10px; padding:6px 9px; font-size:12px; font-weight:700; white-space:nowrap; transform:translate(-50%, -100%); opacity:0; transition:opacity .1s; }
+  .rows { display:flex; flex-direction:column; gap:9px; }
+  .row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; align-items:center; font-size:14px; }
+  .row .nm { font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row .vl { font-weight:800; font-variant-numeric:tabular-nums; text-align:right; }
+  .row .vl small { color:var(--hint); font-weight:700; }
+  .track { grid-column:1 / -1; height:8px; border-radius:4px; background:var(--accent-soft); overflow:hidden; }
+  .track i { display:block; height:100%; background:var(--accent); border-radius:4px; }
+  .muted { color:var(--hint); font-size:13px; }
+  .cities { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .disc { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
+  .search { width:100%; border:1px solid var(--line); background:var(--bg); color:var(--ink); border-radius:12px; padding:10px 12px; font:inherit; font-size:14px; margin-bottom:12px; }
+  .sale { border-top:1px solid var(--line); padding:12px 0; }
+  .sale:first-of-type { border-top:none; padding-top:0; }
+  .sale .top { display:flex; justify-content:space-between; gap:10px; }
+  .sale .who { font-weight:800; }
+  .sale .sum { font-weight:900; font-size:17px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .sale .meta { color:var(--hint); font-size:12px; font-weight:700; margin:2px 0 6px; }
+  .sale ul { margin:0; padding:0; list-style:none; font-size:14px; }
+  .sale li { display:flex; justify-content:space-between; gap:10px; }
+  .sale li span:last-child { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .sale .d { color:var(--good); }
+  .more { width:100%; border:1px solid var(--line); background:var(--bg); color:var(--ink); border-radius:12px; padding:10px; font-weight:800; margin-top:6px; }
+  .msg { text-align:center; padding:60px 20px; }
+  .msg b { display:block; font-size:20px; margin-bottom:6px; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="msg"><b>Загружаю…</b></div></div>
+<script>
+const API = "https://ghost-shop-orders.arsenishutau1.workers.dev";
+const TZ = "Europe/Minsk";
+const app = document.getElementById("app");
+const key = new URLSearchParams(location.hash.slice(1)).get("k") || "";
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const r2 = (n) => Math.round(n * 100) / 100;
+const fmt = (n) => r2(n).toLocaleString("ru-RU", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const dayOf = (ts) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ts));
+const dtText = (ts) => new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date(ts));
+const dShort = (d) => { const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1, dd)).toLocaleDateString("ru-RU", { day: "numeric", month: "short", timeZone: "UTC" }); };
+const plural = (n, a, b, c) => { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? a : m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? b : c; };
+
+let data = null, period = "all", city = "all", query = "", shown = 30;
+
+async function load() {
+  if (!key) { app.innerHTML = `<div class="msg"><b>Нужна ссылка из бота</b><span class="muted">Нажмите в боте кнопку «📊 Отчёт» → «Открыть полный отчёт».</span></div>`; return; }
+  try {
+    const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "sales_report", key }) });
+    const j = await r.json();
+    if (!j.ok) { app.innerHTML = `<div class="msg"><b>Ссылка больше не работает</b><span class="muted">Возьмите новую в боте: кнопка «📊 Отчёт».</span></div>`; return; }
+    data = j; render();
+  } catch (e) {
+    app.innerHTML = `<div class="msg"><b>Не удалось загрузить</b><span class="muted">Проверьте интернет и нажмите «Обновить».</span><br><br><button class="ref" onclick="load()">Обновить</button></div>`;
+  }
+}
+
+function inPeriod(ts) {
+  if (period === "all") return true;
+  if (period === "today") return dayOf(ts) === dayOf(Date.now());
+  const days = period === "7" ? 7 : 30;
+  const from = new Date(Date.now() - (days - 1) * 86400000);
+  return dayOf(ts) >= dayOf(from);
+}
+function chip(group, val, label, cur) { return `<button class="chip${cur === val ? " on" : ""}" data-g="${group}" data-v="${val}">${label}</button>`; }
+
+function render() {
+  const sales = data.sales.filter((s) => inPeriod(s.ts) && (city === "all" || s.city === city)).sort((a, b) => b.ts - a.ts);
+  const missed = data.missed.filter((m) => inPeriod(m.ts) && (city === "all" || !m.city || m.city === city));
+  const cur = (data.sales[0] && data.sales[0].cur) || "BYN";
+  const t = { rev: 0, n: sales.length, units: 0, sub: 0, promo: 0, level: 0, coupon: 0 };
+  const prod = {}, byCity = {};
+  for (const s of sales) {
+    t.rev += s.total; t.sub += s.sub || 0; t.promo += s.promo || 0; t.level += s.level || 0; t.coupon += s.coupon || 0;
+    byCity[s.city] = byCity[s.city] || { rev: 0, n: 0 }; byCity[s.city].rev += s.total; byCity[s.city].n++;
+    for (const i of s.items) { t.units += i.q; prod[i.n] = prod[i.n] || { q: 0, sum: 0 }; prod[i.n].q += i.q; prod[i.n].sum += i.q * i.p; }
+  }
+  const disc = t.promo + t.level + t.coupon;
+  const startTxt = new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, day: "numeric", month: "long", year: "numeric" }).format(new Date(data.start));
+  const upd = new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(data.now));
+  const periodTxt = { today: "сегодня", "7": "за 7 дней", "30": "за 30 дней", all: "за всё время" }[period];
+
+  // выручка по дням для графика
+  const days = [];
+  const firstDay = period === "all" ? dayOf(data.start) : period === "today" ? dayOf(Date.now()) : dayOf(Date.now() - ((period === "7" ? 7 : 30) - 1) * 86400000);
+  for (let d = new Date(firstDay + "T12:00:00Z"); dayOf(d) <= dayOf(Date.now()); d = new Date(d.getTime() + 86400000)) days.push(dayOf(d));
+  const perDay = Object.fromEntries(days.map((d) => [d, { rev: 0, n: 0 }]));
+  for (const s of sales) { const d = dayOf(s.ts); if (perDay[d]) { perDay[d].rev += s.total; perDay[d].n++; } }
+
+  const topProd = Object.entries(prod).sort((a, b) => b[1].q - a[1].q || b[1].sum - a[1].sum);
+  const maxQ = topProd.length ? topProd[0][1].q : 1;
+  const missAgg = {};
+  for (const m of missed) { const k = m.n + "|" + (m.city || ""); missAgg[k] = missAgg[k] || { n: m.n, city: m.city, times: 0, q: 0 }; missAgg[k].times++; missAgg[k].q += m.q || 1; }
+  const missList = Object.values(missAgg).sort((a, b) => b.times - a.times);
+  const cities = data.cities || Object.keys(byCity);
+
+  const qq = query.trim().toLowerCase();
+  const list = qq ? sales.filter((s) => (s.name + " " + s.user + " " + s.city + " " + s.items.map((i) => i.n).join(" ")).toLowerCase().includes(qq)) : sales;
+
+  app.innerHTML = `
+  <header>
+    <div><h1>👻 Ghost Shop · продажи</h1><div class="sub">Учёт с ${esc(startTxt)} · продажа = заказ, подтверждённый «✅ Подтвердить» · обновлено в ${upd}</div></div>
+    <button class="ref" id="reload">Обновить</button>
+  </header>
+  <div class="filters">
+    <div class="chips">${chip("p", "today", "Сегодня", period)}${chip("p", "7", "7 дней", period)}${chip("p", "30", "30 дней", period)}${chip("p", "all", "Всё время", period)}</div>
+    <div class="chips">${chip("c", "all", "Все города", city)}${cities.map((c) => chip("c", c, esc(c), city)).join("")}</div>
+  </div>
+
+  <section class="card">
+    <div class="hero"><div><div class="cap">Выручка ${periodTxt}</div><div class="big">${fmt(t.rev)} ${esc(cur)}</div></div></div>
+    <div class="kpis">
+      <div class="kpi"><b>${t.n}</b><span>${plural(t.n, "продажа", "продажи", "продаж")}</span></div>
+      <div class="kpi"><b>${t.units}</b><span>продано, шт</span></div>
+      <div class="kpi"><b>${t.n ? fmt(t.rev / t.n) : "—"}</b><span>средний чек, ${esc(cur)}</span></div>
+      <div class="kpi"><b>${fmt(disc)}</b><span>скидки покупателям, ${esc(cur)}</span></div>
+    </div>
+  </section>
+
+  ${days.length > 1 ? `<section class="card"><h2>Выручка по дням, ${esc(cur)}</h2><div class="chart" id="chart"></div></section>` : ""}
+
+  <div class="grid2">
+    <section class="card"><h2>🔥 Спрос: что покупают</h2>
+      ${topProd.length ? `<div class="rows">${topProd.slice(0, 12).map(([n, v]) => `
+        <div class="row"><span class="nm" title="${esc(n)}">${esc(n)}</span><span class="vl">${v.q} шт <small>· ${fmt(v.sum)} ${esc(cur)}</small></span>
+        <div class="track"><i style="width:${Math.max(3, (v.q / maxQ) * 100)}%"></i></div></div>`).join("")}</div>
+        <p class="muted" style="margin:10px 0 0">Сумма по цене товаров, до скидок на весь заказ.</p>` : `<p class="muted">Продаж за этот период нет.</p>`}
+    </section>
+    <section class="card"><h2>😕 Не хватило товара</h2>
+      ${missList.length ? `<div class="rows">${missList.slice(0, 12).map((m) => `
+        <div class="row"><span class="nm">${esc(m.n)}${m.city ? ` <small class="muted">· ${esc(m.city)}</small>` : ""}</span><span class="vl">${m.times} ${plural(m.times, "раз", "раза", "раз")}</span></div>`).join("")}</div>
+        <p class="muted" style="margin:10px 0 0">Хотели купить, но не было в наличии — подсказка, что докупить.</p>` : `<p class="muted">Пока всем всего хватало 👌</p>`}
+    </section>
+  </div>
+
+  <div class="grid2">
+    <section class="card"><h2>🏙 По городам</h2><div class="cities">
+      ${cities.map((c) => `<div class="kpi"><b>${fmt((byCity[c] || {}).rev || 0)} ${esc(cur)}</b><span>${esc(c)} · ${(byCity[c] || {}).n || 0} ${plural((byCity[c] || {}).n || 0, "продажа", "продажи", "продаж")}</span></div>`).join("")}
+    </div></section>
+    <section class="card"><h2>🎁 Скидки, ${esc(cur)}</h2><div class="disc">
+      <div class="kpi"><b>${fmt(t.promo)}</b><span>акции</span></div>
+      <div class="kpi"><b>${fmt(t.level)}</b><span>уровни</span></div>
+      <div class="kpi"><b>${fmt(t.coupon)}</b><span>купоны</span></div>
+    </div><p class="muted" style="margin:10px 0 0">Без скидок было бы ${fmt(t.sub)} ${esc(cur)}.</p></section>
+  </div>
+
+  <section class="card"><h2>🧾 Все продажи (${list.length})</h2>
+    <input class="search" id="q" placeholder="Поиск: имя, @ник, товар, город" value="${esc(query)}">
+    ${list.length ? list.slice(0, shown).map(saleHTML).join("") + (list.length > shown ? `<button class="more" id="more">Показать ещё</button>` : "") : `<p class="muted">Здесь появятся продажи после «✅ Подтвердить».</p>`}
+  </section>`;
+
+  document.getElementById("reload").onclick = () => { app.querySelector("h1").textContent = "Обновляю…"; load(); };
+  app.querySelectorAll(".chip").forEach((b) => b.onclick = () => { if (b.dataset.g === "p") period = b.dataset.v; else city = b.dataset.v; shown = 30; render(); });
+  const q = document.getElementById("q");
+  q.oninput = () => { query = q.value; shown = 30; render(); const n = document.getElementById("q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+  const more = document.getElementById("more"); if (more) more.onclick = () => { shown += 30; render(); };
+  if (days.length > 1) drawChart(days, perDay, cur);
+}
+
+function saleHTML(s) {
+  const lines = s.items.map((i) => `<li><span>${esc(i.n)} × ${i.q}</span><span>${fmt(i.q * i.p)}</span></li>`).join("");
+  const d = [];
+  if (s.promo) d.push(`<li class="d"><span>Акция</span><span>−${fmt(s.promo)}</span></li>`);
+  if (s.level) d.push(`<li class="d"><span>Уровень −${s.levelPct}%</span><span>−${fmt(s.level)}</span></li>`);
+  if (s.coupon) d.push(`<li class="d"><span>Купон −${s.couponPct}%</span><span>−${fmt(s.coupon)}</span></li>`);
+  return `<div class="sale">
+    <div class="top"><span class="who">${esc(s.name || "Покупатель")}${s.user ? ` <span class="muted">@${esc(s.user)}</span>` : ""}</span><span class="sum">${fmt(s.total)} ${esc(s.cur)}</span></div>
+    <div class="meta">${esc(dtText(s.ts))} · ${esc(s.city)}${s.place ? ", " + esc(s.place) : ""}${s.via === "agent" ? " · 🤖 через агента" : ""}</div>
+    <ul>${lines}${d.join("")}</ul>
+  </div>`;
+}
+
+function drawChart(days, perDay, cur) {
+  const box = document.getElementById("chart");
+  const W = 860, H = 220, L = 44, R = 8, T = 10, B = 26;
+  const vals = days.map((d) => perDay[d].rev);
+  const max = Math.max(1, ...vals);
+  const step = (() => { const raw = max / 4, p = Math.pow(10, Math.floor(Math.log10(raw))); const m = raw / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; })();
+  const top = Math.ceil(max / step) * step;
+  const pw = W - L - R, ph = H - T - B, bw = pw / days.length, gap = Math.min(6, bw * 0.25), barW = Math.max(2, bw - gap);
+  const y = (v) => T + ph - (v / top) * ph;
+  let g = "";
+  for (let v = 0; v <= top + 1e-9; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--hint)">${fmt(v)}</text>`;
+  const every = Math.ceil(days.length / 8);
+  let bars = "", labels = "", hits = "";
+  days.forEach((d, i) => {
+    const x = L + i * bw + gap / 2, v = perDay[d].rev, h = Math.max(0, T + ph - y(v));
+    if (v > 0) { const rad = Math.min(4, barW / 2, h); bars += `<path d="M${x} ${T + ph} V${T + ph - h + rad} Q${x} ${T + ph - h} ${x + rad} ${T + ph - h} H${x + barW - rad} Q${x + barW} ${T + ph - h} ${x + barW} ${T + ph - h + rad} V${T + ph} Z" fill="var(--accent)"/>`; }
+    if (i % every === 0 || i === days.length - 1) labels += `<text x="${x + barW / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--hint)">${dShort(d)}</text>`;
+    hits += `<rect x="${L + i * bw}" y="${T}" width="${bw}" height="${ph}" fill="transparent" data-i="${i}"/>`;
+  });
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Выручка по дням"><title>Выручка по дням, ${cur}</title>${g}${bars}${labels}${hits}</svg><div class="tip" id="tip"></div>
+    <table class="sr"><caption>Выручка по дням</caption><tr><th>День</th><th>Выручка, ${cur}</th><th>Продаж</th></tr>${days.map((d) => `<tr><td>${d}</td><td>${fmt(perDay[d].rev)}</td><td>${perDay[d].n}</td></tr>`).join("")}</table>`;
+  const tip = document.getElementById("tip"), svg = box.querySelector("svg");
+  const show = (el) => {
+    const i = +el.dataset.i, d = days[i], v = perDay[d], rect = svg.getBoundingClientRect(), k = rect.width / W;
+    tip.innerHTML = `${dShort(d)}: ${fmt(v.rev)} ${cur} · ${v.n} ${plural(v.n, "продажа", "продажи", "продаж")}`;
+    tip.style.left = Math.min(rect.width - 70, Math.max(70, (L + i * bw + bw / 2) * k)) + "px";
+    tip.style.top = (y(v.rev) * k - 6) + "px"; tip.style.opacity = 1;
+  };
+  svg.querySelectorAll("rect[data-i]").forEach((r) => { r.onmouseenter = () => show(r); r.onclick = () => show(r); });
+  svg.onmouseleave = () => tip.style.opacity = 0;
+}
+
+load();
+</script>
+</body>
+</html>
