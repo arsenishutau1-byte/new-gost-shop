@@ -531,12 +531,14 @@ const cardHTML = (p, i) => {
       <div class="row"><span class="price">${unitPromo(p) ? `<s class="old">${fmt(p.price)}</s>${fmt(round2(p.price - unitPromo(p)))}` : fmt(p.price)}</span>${qtyControls(p)}</div></div></article>`;
 };
 
+// в каталоге сверху товары, которых больше в наличии в выбранном городе; закончившиеся — в конце
+const byStock = (a, b) => left(a) === left(b) ? 0 : left(b) > left(a) ? 1 : -1;
 function renderGrid() {
   const show = view === "catalog" || view === "favs";
   $("grid").hidden = !show;
   if (!show) return;
   const list = view === "favs" ? PRODUCTS.filter(p => favs.has(p.id))
-                               : PRODUCTS.filter(p => activeCat === "Все" || p.cat === activeCat);
+                               : PRODUCTS.filter(p => activeCat === "Все" || p.cat === activeCat).sort(byStock);
   $("grid").innerHTML = list.length ? list.map(cardHTML).join("")
     : view === "favs"
       ? `<div class="empty">${ghostSVG("happy")}<br>Здесь будут любимые товары.<br>Нажмите на сердечко у товара.<br><button class="add" data-view="catalog" style="margin-top:14px">В каталог</button></div>`
